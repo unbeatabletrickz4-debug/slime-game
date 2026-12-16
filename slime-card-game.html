@@ -1,0 +1,3193 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Slime UNO</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+    background: #06231c;
+    color: #eafff3;
+    overflow: hidden;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  button { font-family: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #b6ff5e; outline-offset: 2px; }
+  button:disabled { cursor: default; }
+
+  .app {
+    height: 100dvh;
+    max-width: 920px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    background:
+      radial-gradient(ellipse 90% 55% at 50% 38%, rgba(46, 204, 140, .28), transparent 65%),
+      radial-gradient(ellipse 120% 90% at 50% 110%, rgba(0,0,0,.55), transparent 60%),
+      linear-gradient(180deg, #0a3d2e 0%, #083325 45%, #052a1f 100%);
+    position: relative;
+  }
+  .app::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+    background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.4px);
+    background-size: 14px 14px;
+  }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    position: relative; z-index: 3;
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px 4px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 900; letter-spacing: .02em; font-size: 18px; white-space: nowrap; }
+  .brand .dot { width: 26px; height: 26px; flex: none; }
+  .brand small { display: block; font-size: 10px; font-weight: 700; color: #8fe3bb; letter-spacing: .14em; text-transform: uppercase; }
+  .topbar .spacer { flex: 1; }
+  .icon-btn {
+    min-width: 40px; min-height: 40px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.16);
+    background: rgba(0,0,0,.28); color: #eafff3; font-size: 17px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0 10px;
+  }
+  .icon-btn:active { transform: scale(.95); }
+  .round-chip {
+    font-size: 12px; font-weight: 800; color: #c9ffe0;
+    background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.14);
+    padding: 8px 10px; border-radius: 999px; white-space: nowrap;
+  }
+
+  /* ---------- opponents ---------- */
+  .opponents {
+    position: relative; z-index: 2;
+    display: grid; gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    width: 100%; max-width: 780px; margin: 0 auto;
+    padding: 8px 12px 2px;
+  }
+  .opponents.solo { grid-template-columns: minmax(0, 250px); justify-content: center; }
+  .pod {
+    background: rgba(0,0,0,.26);
+    border: 2px solid rgba(255,255,255,.09);
+    border-radius: 18px;
+    padding: 8px 8px 7px;
+    text-align: center;
+    transition: border-color .25s, box-shadow .25s, transform .25s;
+    min-width: 0; position: relative;
+  }
+  .pod.next-up {
+    border-color: #b6ff5e;
+    box-shadow: 0 0 0 2px rgba(182,255,94,.25), 0 8px 24px rgba(0,0,0,.35);
+  }
+  .pod .ava { width: 44px; height: 40px; margin: 0 auto; }
+  .pod .ava svg { width: 100%; height: 100%; display: block; }
+  .pod .name { font-weight: 900; font-size: 15px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pod .meta { font-size: 11px; color: #9fe8c2; font-weight: 700; }
+  .pod .backs { display: flex; justify-content: center; margin-top: 5px; height: 26px; }
+  .opponents.many .pod { padding: 6px 5px 5px; border-radius: 14px; }
+  .opponents.many .ava { width: 32px; height: 29px; }
+  .opponents.many .name { font-size: 13px; }
+  .opponents.many .meta { font-size: 10px; }
+  .opponents.many .backs { display: none; }
+  .mini-back {
+    width: 19px; height: 26px; border-radius: 4px; flex: none;
+    background: linear-gradient(145deg, #123f31, #0a2a20);
+    border: 1.5px solid rgba(255,255,255,.75);
+    margin-left: -9px; position: relative;
+  }
+  .mini-back:first-child { margin-left: 0; }
+  .mini-back::after {
+    content: ""; position: absolute; inset: 4px 3px; border-radius: 50% 50% 46% 46% / 58% 58% 42% 42%;
+    background: #37d67a;
+  }
+  .pod .tag {
+    display: none; margin-top: 4px; font-size: 10.5px; font-weight: 900; color: #06231c;
+    background: #b6ff5e; border-radius: 999px; padding: 2px 8px;
+  }
+  .pod.next-up .tag.next-tag { display: inline-block; }
+  .pod .tag.uno-tag { background: #ffd23e; }
+  .pod.one .tag.uno-tag { display: inline-block; animation: pulse .6s ease-in-out infinite alternate; }
+  @keyframes pulse { from { transform: scale(1);} to { transform: scale(1.12);} }
+
+  /* ---------- table centre ---------- */
+  .table {
+    position: relative; z-index: 2; flex: 1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 6px 12px; min-height: 0;
+  }
+  .message {
+    min-height: 24px; text-align: center; font-weight: 800; font-size: clamp(14px, 3.6vw, 18px);
+    color: #eafff3; text-shadow: 0 2px 10px rgba(0,0,0,.5); max-width: 560px;
+  }
+  .message .hl { color: #b6ff5e; }
+  .piles { display: flex; align-items: center; gap: clamp(18px, 7vw, 54px); }
+  .pile-wrap { text-align: center; }
+  .pile-label { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #8fe3bb; margin-top: 7px; }
+  .pile-count { font-size: 12px; font-weight: 800; color: #d9ffe9; }
+
+  .status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .color-chip, .dir-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.15);
+    border-radius: 999px; padding: 6px 12px 6px 8px; font-size: 13px; font-weight: 800;
+  }
+  .dir-chip { padding-left: 12px; }
+  .color-dot { width: 20px; height: 20px; border-radius: 50% 50% 46% 46% / 58% 58% 42% 42%; border: 2px solid rgba(255,255,255,.85); }
+  .dir-arrow { font-size: 17px; display: inline-block; transition: transform .45s; }
+  .dir-arrow.ccw { transform: scaleX(-1); }
+
+  /* ---------- cards ---------- */
+  .card {
+    --w: 76px;
+    width: var(--w); height: calc(var(--w) * 1.42);
+    border-radius: calc(var(--w) * .13);
+    border: 3px solid #fff;
+    position: relative; flex: none;
+    box-shadow: 0 6px 16px rgba(0,0,0,.45);
+    color: #fff; padding: 0; text-align: center;
+    user-select: none;
+  }
+  .card .blob {
+    position: absolute; inset: 9% 7%;
+    background: rgba(255,255,255,.94);
+    border-radius: 52% 48% 46% 54% / 60% 62% 38% 40%;
+    transform: rotate(-14deg);
+  }
+  .card .face {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: calc(var(--w) * .52); line-height: 1;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.28);
+    transform: rotate(-6deg);
+  }
+  .card .corner {
+    position: absolute; font-weight: 900; font-size: calc(var(--w) * .21); line-height: 1;
+    text-shadow: 1px 1px 0 rgba(0,0,0,.35); z-index: 2;
+  }
+  .card .corner.tl { top: 5%; left: 8%; }
+  .card .corner.br { bottom: 5%; right: 8%; transform: rotate(180deg); }
+  .card.red    { background: linear-gradient(150deg, #ff5a4e, #d81f26); }
+  .card.yellow { background: linear-gradient(150deg, #ffd23e, #f59e0b); }
+  .card.green  { background: linear-gradient(150deg, #3ddc84, #0d9b52); }
+  .card.blue   { background: linear-gradient(150deg, #3ea6ff, #1565d8); }
+  .card.red .face { color: #d81f26; }
+  .card.yellow .face { color: #d97706; }
+  .card.green .face { color: #0d9b52; }
+  .card.blue .face { color: #1565d8; }
+  .card.wild { background: linear-gradient(150deg, #2b2f36, #0c0e12); }
+  .card.wild .blob {
+    background: conic-gradient(from 20deg, #e8262d 0 25%, #ffd23e 0 50%, #17b26a 0 75%, #1e7fe0 0 100%);
+    border: 3px solid #fff;
+  }
+  .card.wild .face { color: #fff; font-size: calc(var(--w) * .4); text-shadow: 2px 2px 0 rgba(0,0,0,.55); }
+  .card.back {
+    background: linear-gradient(150deg, #14503c, #082a1f);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card.back .back-slime { width: 72%; }
+  .card.back .back-word {
+    position: absolute; bottom: 8%; left: 0; right: 0;
+    font-size: calc(var(--w) * .19); font-weight: 900; letter-spacing: .14em; color: #ffd23e;
+  }
+  .draw-pile { position: relative; background: none; border: none; padding: 0; min-height: 0; }
+  .draw-pile .card { transition: transform .18s; }
+  .draw-pile.can-draw .card { animation: drawGlow 1s ease-in-out infinite alternate; }
+  .draw-pile.can-draw:hover .card, .draw-pile.can-draw:active .card { transform: translateY(-6px) rotate(-3deg); }
+  @keyframes drawGlow {
+    from { box-shadow: 0 6px 16px rgba(0,0,0,.45), 0 0 0 0 rgba(182,255,94,0); }
+    to   { box-shadow: 0 10px 20px rgba(0,0,0,.5), 0 0 0 5px rgba(182,255,94,.45); }
+  }
+  .discard-slot { position: relative; }
+  .discard-slot .ghost {
+    position: absolute; inset: 0; transform: rotate(-9deg) translate(-5px, 3px); opacity: .55;
+  }
+  .discard-slot .top-card { position: relative; animation: land .32s ease-out; transform: rotate(2deg); }
+  @keyframes land {
+    from { transform: translateY(-26px) rotate(7deg) scale(1.12); }
+    to   { transform: translateY(0) rotate(2deg) scale(1); }
+  }
+
+  /* ---------- player area ---------- */
+  .player-zone {
+    position: relative; z-index: 2;
+    padding: 4px 10px calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: linear-gradient(180deg, transparent, rgba(0,0,0,.34) 34%);
+  }
+  .player-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px; }
+  .player-head .ava { width: 38px; height: 34px; flex: none; }
+  .player-head .ava svg { width: 100%; height: 100%; display: block; }
+  .player-head .who { font-weight: 900; font-size: 15px; min-width: 0; }
+  .player-head .who .nm { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+  .player-head .who small { display: block; font-size: 11px; color: #9fe8c2; font-weight: 700; }
+  .player-head .spacer { flex: 1; }
+  .turn-banner {
+    font-weight: 900; font-size: 13px; padding: 8px 13px; border-radius: 999px;
+    background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.16); color: #c9ffe0;
+    white-space: nowrap;
+  }
+  .turn-banner.mine { background: #b6ff5e; color: #06231c; border-color: #b6ff5e; animation: pulse .55s ease-in-out infinite alternate; }
+  .pass-btn {
+    display: none; min-height: 42px; padding: 0 18px; border-radius: 999px; border: none;
+    background: #ffd23e; color: #4a2c00; font-weight: 900; font-size: 14px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.4);
+  }
+  .pass-btn.show { display: inline-block; }
+  .pass-btn:active { transform: scale(.96); }
+
+  .hand {
+    display: flex; justify-content: center; align-items: flex-end;
+    padding: 16px 2px 4px; min-height: 118px;
+  }
+  .hand .card {
+    --w: clamp(52px, 15.5vw, 78px);
+    margin-left: calc(var(--w) * -0.34);
+    transition: transform .18s, filter .18s;
+    transform-origin: 50% 110%;
+  }
+  .hand .card:first-child { margin-left: 0; }
+  .hand .card.playable { transform: translateY(-14px); cursor: pointer; }
+  .hand .card.playable:hover, .hand .card.playable:active { transform: translateY(-24px) scale(1.06); z-index: 5; }
+  .hand .card.dim { filter: saturate(.55) brightness(.78); }
+  .hand .card.shake { animation: shake .35s; }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-6px) rotate(-3deg); }
+    75% { transform: translateX(6px) rotate(3deg); }
+  }
+  .hand-hint { text-align: center; font-size: 12px; color: #9fe8c2; font-weight: 700; min-height: 16px; padding-top: 2px; }
+
+  .shout {
+    position: absolute; inset: 0; z-index: 8; display: none;
+    align-items: center; justify-content: center; pointer-events: none;
+  }
+  .shout.show { display: flex; }
+  .shout span {
+    font-size: clamp(52px, 15vw, 104px); font-weight: 900; letter-spacing: .02em;
+    color: #ffd23e; -webkit-text-stroke: 3px #06231c;
+    text-shadow: 0 8px 0 rgba(0,0,0,.35);
+    animation: shoutPop .95s ease-out both;
+  }
+  @keyframes shoutPop {
+    0% { transform: scale(.3) rotate(-10deg); opacity: 0; }
+    35% { transform: scale(1.15) rotate(3deg); opacity: 1; }
+    70% { transform: scale(1) rotate(-2deg); opacity: 1; }
+    100% { transform: scale(1.05) translateY(-14px); opacity: 0; }
+  }
+
+  /* ---------- overlays ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; padding: 14px;
+    background: rgba(2, 20, 14, .78); backdrop-filter: blur(4px);
+  }
+  .overlay.show { display: flex; }
+  .sheet {
+    width: min(520px, 100%); max-height: 96dvh; overflow: auto;
+    background: linear-gradient(180deg, #0e4a36, #083325);
+    border: 2px solid rgba(182,255,94,.35); border-radius: 26px;
+    padding: 20px; text-align: center;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55);
+    animation: sheetIn .3s ease-out;
+  }
+  @keyframes sheetIn { from { transform: translateY(22px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  .sheet .mascot { width: 76px; margin: 0 auto 2px; animation: bob 1s ease-in-out infinite alternate; }
+  @keyframes bob { from { transform: translateY(0) scale(1,1);} to { transform: translateY(-4px) scale(1.03,.97);} }
+  .sheet h1 { margin: 4px 0 2px; font-size: clamp(32px, 9vw, 42px); font-weight: 900; line-height: 1.05; }
+  .sheet h1 .g { color: #ffd23e; }
+  .sheet p { color: #c9ffe0; font-size: 14.5px; line-height: 1.5; margin: 8px 0; }
+  .sheet p .hl { color: #b6ff5e; font-weight: 800; }
+  .big-btn {
+    display: block; width: 100%; min-height: 56px; margin-top: 14px;
+    border: none; border-radius: 18px; font-size: 18px; font-weight: 900;
+    background: linear-gradient(180deg, #c8ff7a, #7ee23e); color: #0a2f16;
+    box-shadow: 0 10px 24px rgba(0,0,0,.4), inset 0 -3px 0 rgba(0,0,0,.18);
+    padding: 8px 14px;
+  }
+  .big-btn:active:not(:disabled) { transform: scale(.98); }
+  .big-btn:disabled {
+    background: rgba(0,0,0,.32); color: #7fae94; box-shadow: none;
+    border: 1px dashed rgba(255,255,255,.25); font-size: 15px;
+  }
+  #startBtn { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 10px 24px rgba(0,0,0,.4), 0 0 0 6px rgba(8,51,37,.96); }
+  #startBtn:disabled { background: #0a3527; }
+  .ghost-btn {
+    display: block; width: 100%; min-height: 48px; margin-top: 10px;
+    border-radius: 16px; font-size: 15px; font-weight: 800;
+    background: rgba(0,0,0,.3); color: #eafff3; border: 1px solid rgba(255,255,255,.22);
+  }
+  .rules { text-align: left; font-size: 14.5px; line-height: 1.55; color: #e2fff0; }
+  .rules li { margin: 7px 0; }
+  .rules b { color: #b6ff5e; }
+  .score-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 15px; }
+  .score-table td { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.12); text-align: left; font-weight: 700; }
+  .score-table td:last-child { text-align: right; font-weight: 900; }
+  .score-table tr.winner td { color: #ffd23e; }
+
+  /* ---------- lobby ---------- */
+  .join-progress {
+    display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+    margin: 12px 0 4px; font-weight: 900; font-size: 15.5px;
+  }
+  .join-dots { display: inline-flex; gap: 6px; }
+  .join-dots i {
+    width: 15px; height: 15px; border-radius: 50% 50% 46% 46% / 58% 58% 42% 42%;
+    border: 2px solid rgba(255,255,255,.5); background: rgba(0,0,0,.3);
+    transition: background .25s, transform .25s;
+  }
+  .join-dots i.on { background: #b6ff5e; border-color: #b6ff5e; transform: scale(1.15); }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .slot {
+    background: rgba(0,0,0,.26);
+    border: 2px dashed rgba(255,255,255,.28);
+    border-radius: 18px; padding: 10px;
+    transition: border-color .25s, background .25s;
+  }
+  .slot.joined { border: 2px solid #b6ff5e; background: rgba(182,255,94,.1); }
+  .slot .ava { width: 42px; height: 38px; margin: 0 auto; opacity: .45; filter: grayscale(.7); transition: opacity .25s, filter .25s; }
+  .slot.joined .ava { opacity: 1; filter: none; animation: bob .7s ease-in-out infinite alternate; }
+  .slot .ava svg { width: 100%; height: 100%; display: block; }
+  .slot .slot-label { font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #8fe3bb; margin-top: 4px; }
+  .slot input, .text-input {
+    width: 100%; margin-top: 7px; min-height: 44px;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(0,0,0,.35); color: #fff;
+    font: inherit; font-weight: 800; font-size: 16px; text-align: center; padding: 6px 8px;
+  }
+  .slot input:disabled { opacity: .85; border-color: rgba(182,255,94,.5); }
+  .slot .join-btn {
+    width: 100%; min-height: 44px; margin-top: 8px;
+    border: none; border-radius: 13px; font-size: 15px; font-weight: 900;
+    background: linear-gradient(180deg, #ffe066, #f5b301); color: #4a2c00;
+    box-shadow: 0 8px 18px rgba(0,0,0,.35), inset 0 -3px 0 rgba(0,0,0,.15);
+  }
+  .slot .join-btn:active { transform: scale(.97); }
+  .slot .joined-tag {
+    display: none; margin-top: 8px; min-height: 44px;
+    align-items: center; justify-content: center;
+    font-weight: 900; font-size: 14px; color: #06231c;
+    background: #b6ff5e; border-radius: 13px; padding: 6px;
+  }
+  .slot.joined .join-btn { display: none; }
+  .slot.joined .joined-tag { display: flex; }
+  .slot .leave-btn {
+    display: none; width: 100%; min-height: 34px; margin-top: 7px;
+    border-radius: 11px; font-size: 12.5px; font-weight: 800;
+    background: transparent; color: #9fe8c2; border: 1px solid rgba(255,255,255,.2);
+  }
+  .slot.joined .leave-btn { display: block; }
+  .slot .slot-status { font-size: 11.5px; font-weight: 700; color: #9fe8c2; margin-top: 7px; min-height: 14px; }
+  .lobby-note { font-size: 12.5px !important; color: #9fe8c2 !important; }
+
+  /* ---------- invite ---------- */
+  .invite-box {
+    margin-top: 18px; text-align: left;
+    background: rgba(0,0,0,.26); border: 1px solid rgba(255,210,62,.4);
+    border-radius: 20px; padding: 16px;
+  }
+  .invite-box h2 { margin: 0; font-size: 18px; font-weight: 900; }
+  .invite-box h2 .g { color: #ffd23e; }
+  .invite-box p { font-size: 13.5px; margin: 6px 0 0; }
+  .session-code {
+    display: inline-block; font-weight: 900; letter-spacing: .14em; color: #ffd23e;
+    background: rgba(0,0,0,.4); border: 1px dashed rgba(255,210,62,.6);
+    border-radius: 10px; padding: 3px 10px; margin-left: 4px;
+  }
+  .invite-row { display: flex; gap: 8px; margin-top: 10px; }
+  .invite-row .text-input { margin-top: 0; text-align: left; flex: 1; min-width: 0; }
+  .invite-row button, .invite-row a.btn {
+    flex: none; min-height: 44px; padding: 0 16px;
+    border: none; border-radius: 13px; font-size: 14.5px; font-weight: 900;
+    background: linear-gradient(180deg, #ffe066, #f5b301); color: #4a2c00;
+    display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+  }
+  .invite-row button:active, .invite-row a.btn:active { transform: scale(.97); }
+  .invite-result { display: none; margin-top: 12px; }
+  .invite-result.show { display: block; }
+  .invite-result .text-input { font-size: 13px; font-weight: 700; color: #b6ff5e; text-align: left; }
+  .invite-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .invite-actions button, .invite-actions a.btn {
+    flex: 1; min-height: 46px; padding: 0 10px;
+    border-radius: 13px; font-size: 14.5px; font-weight: 900;
+    display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+  }
+  .copy-btn { border: none; background: linear-gradient(180deg, #c8ff7a, #7ee23e); color: #0a2f16; }
+  .tg-btn { background: #229ed9; color: #fff; border: none; }
+  .invite-msg { font-size: 13px; font-weight: 800; color: #b6ff5e; min-height: 18px; margin-top: 10px; text-align: center; }
+  .invite-msg.err { color: #ff9d94; }
+  .code-join { margin-top: 14px; border-top: 1px solid rgba(255,255,255,.14); padding-top: 14px; }
+  .code-join .text-input { text-transform: uppercase; letter-spacing: .1em; text-align: center; }
+  .code-join .join-name { text-transform: none; letter-spacing: 0; margin-bottom: 8px; }
+
+  /* ---------- session card ---------- */
+  .session-card {
+    margin-top: 16px; text-align: left;
+    background: rgba(0,0,0,.26); border: 1px solid rgba(182,255,94,.4);
+    border-radius: 20px; padding: 14px 16px;
+  }
+  .sess-head { display: flex; align-items: flex-start; gap: 10px; }
+  .sess-head > div { flex: 1; min-width: 0; }
+  .sess-title { font-weight: 900; font-size: 16.5px; }
+  .sess-status { font-size: 13px; font-weight: 800; color: #b6ff5e; margin-top: 2px; }
+  .session-code.big { font-size: 16px; padding: 6px 12px; margin-left: 0; flex: none; }
+  .sess-role { font-size: 13.5px; margin: 9px 0 0; }
+  .sess-steps { font-size: 12.5px; line-height: 1.55; color: #9fe8c2; margin: 9px 0 0; }
+  .role-row { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
+  .role-row button {
+    flex: 1; min-width: 140px; min-height: 48px; border-radius: 14px;
+    font-size: 15px; font-weight: 900; border: none;
+  }
+  #roleHostBtn { background: linear-gradient(180deg,#ffe066,#f5b301); color: #4a2c00; }
+  #roleGuestBtn { background: linear-gradient(180deg,#c8ff7a,#7ee23e); color: #0a2f16; }
+  .role-row button:active { transform: scale(.97); }
+  .sess-new {
+    margin-top: 11px; min-height: 40px; padding: 0 14px; border-radius: 12px;
+    background: transparent; color: #9fe8c2; border: 1px solid rgba(255,255,255,.25);
+    font-size: 13px; font-weight: 800;
+  }
+  .invite-actions { flex-wrap: wrap; }
+  .invite-actions button, .invite-actions a.btn { flex: 1 1 30%; min-width: 104px; }
+  .gc-btn { border: none; background: linear-gradient(180deg,#ffe066,#f5b301); color: #4a2c00; }
+
+  /* ---------- game + mode picker ---------- */
+  [hidden] { display: none !important; }
+  #lobbyOverlay .mascot { width: 54px; }
+  .picker-label { text-align: left; font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: #8fe3bb; margin: 16px 0 8px; }
+  .game-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .mode-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .pick-btn {
+    border: 2px solid rgba(255,255,255,.18); background: rgba(0,0,0,.26); color: #eafff3;
+    border-radius: 17px; padding: 11px 9px; text-align: left; min-height: 74px;
+    transition: border-color .2s, background .2s, transform .15s;
+  }
+  .pick-btn:active { transform: scale(.97); }
+  .pick-btn .pick-title { display: flex; align-items: center; gap: 7px; font-weight: 900; font-size: 16px; line-height: 1.15; }
+  .pick-btn .pick-title svg { width: 19px; height: 19px; flex: none; }
+  .pick-btn .pick-desc { display: block; margin-top: 5px; font-size: 12px; line-height: 1.4; color: #9fe8c2; font-weight: 700; }
+  .pick-btn.selected { border-color: #b6ff5e; background: rgba(182,255,94,.13); box-shadow: 0 0 0 2px rgba(182,255,94,.2); }
+  .pick-btn.selected .pick-desc { color: #d9ffe9; }
+  .mode-picker .pick-btn.selected.private { border-color: #ffd23e; background: rgba(255,210,62,.12); box-shadow: 0 0 0 2px rgba(255,210,62,.2); }
+  .slot.locked { opacity: .82; }
+  .slot .join-btn:disabled { background: rgba(0,0,0,.35); color: #9fe8c2; box-shadow: none; border: 1px dashed rgba(255,255,255,.3); font-size: 13px; }
+  .invited-list { margin-top: 12px; display: grid; gap: 8px; }
+  .invited-list:empty { display: none; }
+  .invited-item {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: rgba(255,210,62,.09); border: 1px solid rgba(255,210,62,.4);
+    border-radius: 14px; padding: 9px 11px; font-size: 13.5px; font-weight: 800;
+  }
+  .invited-item .who-inv { flex: 1; min-width: 110px; }
+  .invited-item .who-inv small { display: block; color: #9fe8c2; font-size: 11.5px; font-weight: 700; }
+  .invited-item button { min-height: 40px; border-radius: 11px; padding: 0 13px; font-weight: 900; font-size: 13px; border: none; }
+  .invited-item .accept-btn { background: linear-gradient(180deg,#c8ff7a,#7ee23e); color: #0a2f16; }
+  .invited-item .cancel-btn { background: transparent; color: #ff9d94; border: 1px solid rgba(255,157,148,.5); }
+
+  /* ---------- board games (Ludo / Saap-Seedi) ---------- */
+  #unoView { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 2; }
+  #boardView {
+    flex: 1; min-height: 0; position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 6px 12px calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .board-wrap {
+    position: relative; flex: none;
+    width: min(94vw, 50dvh, 540px); aspect-ratio: 1;
+    border-radius: 16px; overflow: hidden;
+    border: 3px solid rgba(255,255,255,.85);
+    box-shadow: 0 18px 44px rgba(0,0,0,.5);
+    background: #fff;
+  }
+  .board-grid { position: absolute; inset: 0; display: grid; }
+  .board-grid.ludo { grid-template-columns: repeat(15, 1fr); grid-template-rows: repeat(15, 1fr); }
+  .board-grid.snakes { grid-template-columns: repeat(10, 1fr); grid-template-rows: repeat(10, 1fr); }
+  .cell { border: .5px solid rgba(20,60,45,.28); background: #fff; position: relative; min-width: 0; min-height: 0; }
+  .cell.yard-red { background: #e8262d; } .cell.yard-green { background: #17b26a; }
+  .cell.yard-yellow { background: #f5b301; } .cell.yard-blue { background: #1e7fe0; }
+  .cell.home-red { background: #ff8a80; } .cell.home-green { background: #7fe3ae; }
+  .cell.home-yellow { background: #ffd968; } .cell.home-blue { background: #82c4ff; }
+  .cell.start-red { background: #e8262d; } .cell.start-green { background: #17b26a; }
+  .cell.start-yellow { background: #f5b301; } .cell.start-blue { background: #1e7fe0; }
+  .cell .cell-mark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: clamp(9px, 2.6vw, 15px); font-weight: 900; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .cell.safe .cell-mark { color: #8a6d00; text-shadow: none; }
+  .cell.center-a { background: #e8262d; } .cell.center-b { background: #17b26a; }
+  .cell.center-c { background: #f5b301; } .cell.center-d { background: #1e7fe0; }
+  .cell.center-mid { background: conic-gradient(from 45deg, #17b26a 0 25%, #f5b301 0 50%, #1e7fe0 0 75%, #e8262d 0 100%); }
+  .yard-box { position: absolute; width: 26.7%; height: 26.7%; background: #fff; border-radius: 12%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.08); }
+  .cell.snake-cell { background: #e3f4e8; }
+  .cell.snake-cell.alt { background: #bfe6cc; }
+  .cell.snake-cell .num { position: absolute; top: 1px; left: 3px; font-size: clamp(8px, 2.2vw, 12px); font-weight: 900; color: #14532d; }
+  .cell.snake-cell .jump { position: absolute; right: 2px; bottom: 1px; font-size: clamp(7.5px, 2vw, 11px); font-weight: 900; }
+  .cell.snake-cell .jump.down { color: #c62828; }
+  .cell.snake-cell .jump.up { color: #0d7a43; }
+  .cell.snake-cell.finish { background: #ffd23e; }
+  .board-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .tokens { position: absolute; inset: 0; }
+  .token {
+    position: absolute; width: 5.6%; aspect-ratio: 1; border-radius: 50% 50% 46% 46% / 58% 58% 42% 42%;
+    transform: translate(-50%, -50%);
+    border: 2.5px solid #fff; box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 -3px 0 rgba(0,0,0,.22);
+    color: #fff; font-weight: 900; font-size: clamp(9px, 2.6vw, 14px);
+    display: flex; align-items: center; justify-content: center; padding: 0;
+    transition: left .24s ease, top .24s ease; z-index: 3;
+  }
+  .board-wrap.snakes-board .token { width: 6.4%; }
+  .token.movable { cursor: pointer; z-index: 6; animation: tokenPulse .55s ease-in-out infinite alternate; }
+  @keyframes tokenPulse {
+    from { box-shadow: 0 3px 8px rgba(0,0,0,.45), 0 0 0 2px rgba(182,255,94,.5); }
+    to { box-shadow: 0 6px 14px rgba(0,0,0,.5), 0 0 0 6px rgba(182,255,94,.95); }
+  }
+  .board-side { width: min(94vw, 540px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .board-msg { text-align: center; font-weight: 800; font-size: clamp(14px, 3.8vw, 17px); min-height: 24px; text-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .board-msg .hl { color: #b6ff5e; }
+  .board-players { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; }
+  .bp-chip {
+    display: inline-flex; align-items: center; gap: 7px; max-width: 92vw;
+    background: rgba(0,0,0,.3); border: 2px solid rgba(255,255,255,.14);
+    border-radius: 999px; padding: 6px 11px 6px 7px; font-size: 13px; font-weight: 900;
+  }
+  .bp-chip .bp-dot { width: 19px; height: 19px; flex: none; border-radius: 50% 50% 46% 46% / 58% 58% 42% 42%; border: 2px solid rgba(255,255,255,.9); }
+  .bp-chip .bp-text { min-width: 0; text-align: left; }
+  .bp-chip .bp-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+  .bp-chip small { display: block; color: #9fe8c2; font-weight: 800; white-space: nowrap; font-size: 11px; line-height: 1.2; }
+  .bp-chip.turn { border-color: #b6ff5e; background: rgba(182,255,94,.16); }
+  .dice-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .dice {
+    width: 58px; height: 58px; flex: none; border-radius: 15px; background: #fff;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    padding: 9px; box-shadow: 0 10px 22px rgba(0,0,0,.45), inset 0 -3px 0 rgba(0,0,0,.12);
+  }
+  .dice i { width: 11px; height: 11px; border-radius: 50%; background: #123f31; place-self: center; visibility: hidden; }
+  .dice i.on { visibility: visible; }
+  .dice.rolling { animation: diceShake .12s linear infinite alternate; }
+  @keyframes diceShake { from { transform: rotate(-7deg) translateY(-2px); } to { transform: rotate(7deg) translateY(2px); } }
+  .roll-btn {
+    min-height: 56px; padding: 8px 22px; border: none; border-radius: 17px;
+    font-size: 17px; font-weight: 900; color: #0a2f16;
+    background: linear-gradient(180deg, #c8ff7a, #7ee23e);
+    box-shadow: 0 10px 24px rgba(0,0,0,.4), inset 0 -3px 0 rgba(0,0,0,.18);
+  }
+  .roll-btn:active:not(:disabled) { transform: scale(.97); }
+  .roll-btn:disabled { background: rgba(0,0,0,.32); color: #7fae94; box-shadow: none; border: 1px dashed rgba(255,255,255,.25); font-size: 15px; }
+  .token-choices { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; }
+  .token-choices:empty { display: none; }
+  .token-choice {
+    min-height: 42px; padding: 6px 13px; border-radius: 999px; font-size: 13.5px; font-weight: 900;
+    background: #ffd23e; color: #4a2c00; border: none; box-shadow: 0 6px 14px rgba(0,0,0,.35);
+  }
+  .token-choice:active { transform: scale(.96); }
+  @media (min-width: 760px) {
+    #boardView { flex-direction: row; justify-content: center; align-items: center; gap: 22px; }
+    .board-wrap { width: min(56vw, 78dvh, 600px); }
+    .board-side { width: 300px; }
+  }
+
+  .color-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .color-pick {
+    min-height: 76px; border-radius: 18px; border: 3px solid #fff;
+    font-size: 17px; font-weight: 900; color: #fff; text-shadow: 1px 1px 0 rgba(0,0,0,.35);
+  }
+  .color-pick:active { transform: scale(.96); }
+  .color-pick.red { background: linear-gradient(150deg,#ff5a4e,#d81f26); }
+  .color-pick.yellow { background: linear-gradient(150deg,#ffd23e,#f59e0b); }
+  .color-pick.green { background: linear-gradient(150deg,#3ddc84,#0d9b52); }
+  .color-pick.blue { background: linear-gradient(150deg,#3ea6ff,#1565d8); }
+
+  .confetti { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; display: none; }
+  .confetti.show { display: block; }
+  .confetti i {
+    position: absolute; top: -16px; width: 10px; height: 15px; border-radius: 3px;
+    animation: fall linear both;
+  }
+  @keyframes fall { to { transform: translateY(110dvh) rotate(680deg); } }
+
+  @media (max-width: 400px) {
+    .slots { gap: 8px; }
+    .slot { padding: 9px 8px; }
+    .sheet { padding: 16px 13px; }
+    .invite-box { padding: 13px; }
+  }
+  @media (min-width: 700px) {
+    .card { --w: 92px; }
+    .hand { min-height: 140px; }
+    .hand .card { --w: 84px; }
+    .slots { grid-template-columns: 1fr 1fr 1fr; }
+    .sheet { width: min(640px, 100%); }
+  }
+  @media (max-height: 640px) {
+    .card { --w: 62px; }
+    .hand { min-height: 96px; padding-top: 12px; }
+    .hand .card { --w: clamp(46px, 13vw, 62px); }
+    .pod .ava { width: 34px; height: 30px; }
+    .pod .backs { display: none; }
+    .message { font-size: 14px; }
+    .sheet .mascot { width: 56px; }
+  }
+  .conn-pill { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:900;
+    background:rgba(0,0,0,.32); border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:6px 11px; }
+  .conn-pill i { width:10px; height:10px; border-radius:50%; background:#ffb03a; flex:none; }
+  .conn-pill.live i { background:#b6ff5e; box-shadow:0 0 0 3px rgba(182,255,94,.25); }
+  .conn-pill.off i { background:#ff5a4e; }
+  .my-join { display:flex; gap:8px; margin-top:14px; }
+  .my-join .text-input { margin-top:0; flex:1; min-width:0; text-align:left; }
+  .my-join button { flex:none; min-height:48px; padding:0 20px; border:none; border-radius:14px;
+    font-size:16px; font-weight:900; background:linear-gradient(180deg,#c8ff7a,#7ee23e); color:#0a2f16; }
+  .my-join button:disabled { background:rgba(0,0,0,.32); color:#7fae94; border:1px dashed rgba(255,255,255,.25); }
+  .slot .kick-btn { display:none; width:100%; min-height:34px; margin-top:7px; border-radius:11px;
+    font-size:12.5px; font-weight:800; background:transparent; color:#ff9d94; border:1px solid rgba(255,157,148,.5); }
+  .slot.joined .kick-btn { display:block; }
+  .slot .online-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#b6ff5e; margin-right:5px; }
+  .slot .online-dot.off { background:#ff5a4e; }
+  /* ---------- whisper reject ---------- */
+  #rejectOverlay { z-index: 40; }
+  #rejectOverlay .sheet { border-color: rgba(255,210,62,.55); }
+  .reject-lock {
+    width: 58px; height: 58px; margin: 2px auto 4px; border-radius: 50%;
+    background: rgba(255,210,62,.14); border: 2px solid rgba(255,210,62,.6);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .reject-lock svg { width: 28px; height: 28px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot" id="brandSlime" aria-hidden="true"></span>
+      <span><span id="brandName">UNO</span><small id="brandSub">Slime wala</small></span>
+    </div>
+    <div class="spacer"></div>
+    <span class="round-chip" id="roundChip">Round 1</span>
+    <button class="icon-btn" id="soundBtn" aria-label="Sound on/off" title="Sound">♪</button>
+    <button class="icon-btn" id="rulesBtn" aria-label="Kaise khelein" title="Kaise khelein">?</button>
+    <button class="icon-btn" id="lobbyBtn" aria-label="Lobby me wapas" title="Lobby me wapas">↻</button>
+  </div>
+
+  <div id="unoView">
+  <div class="opponents" id="opponents"></div>
+
+  <div class="table">
+    <div class="message" id="message" role="status" aria-live="polite"></div>
+    <div class="piles">
+      <div class="pile-wrap">
+        <button class="draw-pile" id="drawPile" aria-label="Card uthao"></button>
+        <div class="pile-label">Card uthao</div>
+        <div class="pile-count" id="drawCount"></div>
+      </div>
+      <div class="pile-wrap">
+        <div class="discard-slot" id="discardSlot"></div>
+        <div class="pile-label">Chala hua card</div>
+        <div class="pile-count">&nbsp;</div>
+      </div>
+    </div>
+    <div class="status-row">
+      <span class="color-chip"><span class="color-dot" id="colorDot"></span><span id="colorName"></span></span>
+      <span class="dir-chip" id="dirChip"><span class="dir-arrow" id="dirArrow">↻</span><span id="dirText"></span></span>
+    </div>
+  </div>
+
+  <div class="player-zone">
+    <div class="player-head">
+      <span class="ava" id="playerAva" aria-hidden="true"></span>
+      <span class="who"><span class="nm" id="playerName"></span><small id="playerMeta"></small></span>
+      <div class="spacer"></div>
+      <button class="pass-btn" id="passBtn">Pass karo →</button>
+      <span class="turn-banner" id="turnBanner"></span>
+    </div>
+    <div class="hand" id="hand"></div>
+    <div class="hand-hint" id="handHint"></div>
+  </div>
+  </div><!-- /unoView -->
+
+  <div id="boardView" hidden>
+    <div class="board-wrap" id="boardWrap">
+      <div class="board-grid" id="boardGrid"></div>
+      <div id="boardDecor"></div>
+      <div class="tokens" id="tokens"></div>
+    </div>
+    <div class="board-side">
+      <div class="board-msg" id="boardMsg" role="status" aria-live="polite"></div>
+      <div class="board-players" id="boardPlayers"></div>
+      <div class="dice-row">
+        <div class="dice" id="dice" aria-label="Dice"></div>
+        <button class="roll-btn" id="rollBtn">Dice phenko</button>
+      </div>
+      <div class="token-choices" id="tokenChoices"></div>
+    </div>
+  </div>
+
+  <div class="shout" id="shout"><span id="shoutText">UNO!</span></div>
+</div>
+
+<!-- lobby -->
+<div class="overlay show" id="lobbyOverlay">
+  <div class="sheet">
+    <div class="mascot" id="mascot"></div>
+    <h1>Slime <span class="g">Games</span></h1>
+    <p id="lobbyIntro"></p>
+
+    <div class="picker-label">Kaunsa game?</div>
+    <div class="game-picker" role="group" aria-label="Game chuno">
+      <button class="pick-btn" id="gameUno" data-game="uno" aria-pressed="true">
+        <span class="pick-title">UNO</span>
+        <span class="pick-desc">Card wala · 2-6 khiladi</span>
+      </button>
+      <button class="pick-btn" id="gameLudo" data-game="ludo" aria-pressed="false">
+        <span class="pick-title">Ludo</span>
+        <span class="pick-desc">Goti wala · 2-4 khiladi</span>
+      </button>
+      <button class="pick-btn" id="gameSnakes" data-game="snakes" aria-pressed="false">
+        <span class="pick-title">Saap-Seedi</span>
+        <span class="pick-desc">Snakes &amp; Ladders · 2-4 khiladi</span>
+      </button>
+    </div>
+
+    <div class="picker-label">Session kaisa rakhein?</div>
+    <div class="mode-picker" role="group" aria-label="Private ya Public session">
+      <button class="pick-btn private" id="modePrivate" data-mode="private" aria-pressed="true">
+        <span class="pick-title"><svg viewBox="0 0 24 24" fill="none" stroke="#ffd23e" stroke-width="2.4" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Private</span>
+        <span class="pick-desc">Sirf jise tum invite karo, wahi join karega. Bina invite koi nahi aa sakta.</span>
+      </button>
+      <button class="pick-btn" id="modePublic" data-mode="public" aria-pressed="false">
+        <span class="pick-title"><svg viewBox="0 0 24 24" fill="none" stroke="#b6ff5e" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.6 4 5.7 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.7-4-9s1.3-6.4 4-9Z"/></svg>Public</span>
+        <span class="pick-desc">Khula session — link ya code jiske paas hai, jo chahe join kar sakta hai.</span>
+      </button>
+    </div>
+
+    <div class="session-card" id="sessionCard">
+      <div class="sess-head">
+        <div>
+          <div class="sess-title" id="sessTitle">Session</div>
+          <div class="sess-status" id="sessStatus"></div>
+        </div>
+        <span class="session-code big" id="sessCode"></span>
+      </div>
+      <p class="sess-role" id="sessRole"></p>
+      <p style="margin:9px 0 0"><span class="conn-pill" id="connPill"><i></i><span id="connText">Live connect ho raha hai…</span></span></p>
+      <div class="role-row" id="roleRow" hidden>
+        <button id="roleHostBtn">Main host hu</button>
+        <button id="roleGuestBtn">Join karne aaya hu</button>
+      </div>
+      <p class="sess-steps" id="sessSteps"></p>
+      <button class="sess-new" id="newSessionBtn">Naya session banao (purane invite band ho jayenge)</button>
+    </div>
+
+    <div class="join-progress">
+      <span class="join-dots" id="joinDots" aria-hidden="true"></span>
+      <span id="joinProgressText">0/6 khiladi join hue</span>
+    </div>
+
+    <div class="my-join" id="myJoinRow">
+      <input class="text-input" id="myNameInput" maxlength="14" placeholder="Tumhara naam" aria-label="Tumhara naam" autocomplete="off" />
+      <button id="myJoinBtn">Join karo</button>
+    </div>
+    <div class="slots" id="slots"></div>
+
+    <button class="big-btn" id="startBtn" disabled>Kam se kam 2 khiladi join karo</button>
+
+    <div class="invite-box">
+      <h2 id="inviteTitle">Dost ko <span class="g">invite karo</span></h2>
+      <p><span id="inviteDesc"></span><br>
+      Session code <span class="session-code" id="sessionCodeText"></span></p>
+      <div class="invite-row" id="inviteNameRow">
+        <input class="text-input" id="inviteName" maxlength="14" placeholder="Dost ka naam" aria-label="Invite karne wale dost ka naam" autocomplete="off" />
+        <button id="makeInviteBtn">Invite banao</button>
+      </div>
+      <div class="invite-row" id="inviteUserRow">
+        <input class="text-input" id="inviteUsername" maxlength="33" placeholder="@username (optional — invite sirf usi ke liye lock)" aria-label="Dost ka Telegram username" autocomplete="off" />
+      </div>
+      <div class="invited-list" id="invitedList"></div>
+      <div class="invite-result" id="inviteResult">
+        <input class="text-input" id="inviteLink" readonly aria-label="Invite link" />
+        <div class="invite-actions">
+          <button class="gc-btn" id="gcInviteBtn">GC me invite bhejo</button>
+          <a class="btn tg-btn" id="tgShareBtn" href="#" target="_blank" rel="noopener">Share karo</a>
+          <button class="copy-btn" id="copyInviteBtn">Copy karo</button>
+        </div>
+        <p id="inviteCodeNote"></p>
+      </div>
+
+      <div class="code-join" id="codeJoinBox">
+        <p id="codeJoinDesc"><b>Invite mila hai?</b> Apna code daalo, tum seedha is lobby me join ho jaoge.</p>
+        <input class="text-input join-name" id="joinName" maxlength="14" placeholder="Tumhara naam" aria-label="Join karne wale ka naam" autocomplete="off" hidden />
+        <div class="invite-row">
+          <input class="text-input" id="joinCode" maxlength="20" placeholder="CODE DAALO" aria-label="Invite code" autocomplete="off" />
+          <button id="joinByCodeBtn">Join karo</button>
+        </div>
+      </div>
+      <div class="invite-msg" id="inviteMsg" role="status" aria-live="polite"></div>
+    </div>
+
+    <button class="ghost-btn" id="lobbyRulesBtn">Kaise khelein?</button>
+    <p class="lobby-note" id="lobbyNote"></p>
+  </div>
+</div>
+
+<!-- whisper private: bina invite wale ke liye -->
+<div class="overlay" id="rejectOverlay" role="alertdialog" aria-labelledby="rejectTitle" aria-describedby="rejectText">
+  <div class="sheet">
+    <div class="mascot" id="rejectMascot"></div>
+    <div class="reject-lock" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ffd23e" stroke-width="2.4"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    </div>
+    <h1 id="rejectTitle" style="font-size:clamp(26px,7.5vw,34px)">Ye private game hai</h1>
+    <p id="rejectText"><b>Host ne tumhe invite nahi kiya</b> — isliye ye game tumhare liye nahi khulega.</p>
+    <p id="rejectNote">Is lobby me sirf host aur jinko host ne invite kiya hai, wahi aa sakte hain. Khelna hai to host se bolo — wo GC me tumhe tag karke invite kare, fir usi button se aana.</p>
+    <button class="big-btn" id="rejectCloseBtn">Band karo</button>
+  </div>
+</div>
+
+<!-- rules -->
+<div class="overlay" id="rulesOverlay">
+  <div class="sheet">
+    <h1 style="font-size:28px" id="rulesTitle">Kaise <span class="g">khelein?</span></h1>
+    <ul class="rules" id="rulesList"></ul>
+    <button class="big-btn" id="rulesCloseBtn">Samajh gaya!</button>
+  </div>
+</div>
+
+<!-- colour picker -->
+<div class="overlay" id="colorOverlay">
+  <div class="sheet">
+    <h1 style="font-size:28px">Kaunsa <span class="g">rang?</span></h1>
+    <p>Wild card chala hai — agla rang chuno.</p>
+    <div class="color-grid">
+      <button class="color-pick red" data-color="red">Laal</button>
+      <button class="color-pick yellow" data-color="yellow">Peela</button>
+      <button class="color-pick green" data-color="green">Hara</button>
+      <button class="color-pick blue" data-color="blue">Neela</button>
+    </div>
+    <button class="ghost-btn" id="colorCancelBtn">Wapas</button>
+  </div>
+</div>
+
+<!-- round end -->
+<div class="overlay" id="endOverlay">
+  <div class="sheet">
+    <div class="mascot" id="endMascot"></div>
+    <h1 id="endTitle"></h1>
+    <p id="endText"></p>
+    <table class="score-table" id="scoreTable"></table>
+    <button class="big-btn" id="nextRoundBtn">Agla round ▶</button>
+    <button class="ghost-btn" id="newGameBtn">Lobby me wapas (phir se join karo)</button>
+  </div>
+</div>
+
+<div class="confetti" id="confetti"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MIN_PLAYERS = 2, MAX_PLAYERS = 6;
+  var BOT_USERNAME = "Slimemusicbot";
+  var APP_SHORT_NAME = "Game";   /* t.me/Slimemusicbot/Game — BotFather web app */
+
+  /* Telegram Mini App ke andar hain to naam/@username wahi se le lo */
+  var tg = null, tgUser = null, myName = "", myUsername = "";
+  try {
+    tg = (window.Telegram && window.Telegram.WebApp) || null;
+    if (tg) {
+      if (tg.ready) tg.ready();
+      if (tg.expand) tg.expand();
+      tgUser = (tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
+    }
+  } catch (e) { tg = null; }
+  if (tgUser) {
+    myName = ((tgUser.first_name || "") + " " + (tgUser.last_name || "")).trim().slice(0, 14);
+    myUsername = (tgUser.username || "").toLowerCase();
+  }
+  /* Whisper private check ke liye meri Telegram id (string me — badi id bhi safe) */
+  var myTgId = (tgUser && tgUser.id != null) ? String(tgUser.id) : "";
+  var inTelegram = !!(tg && tg.initData);
+  var COLORS = ["red", "yellow", "green", "blue"];
+  var COLOR_HI = { red: "Laal", yellow: "Peela", green: "Hara", blue: "Neela" };
+  var COLOR_HEX = { red: "#e8262d", yellow: "#f5b301", green: "#17b26a", blue: "#1e7fe0" };
+  var SYMBOL = { skip: "⊘", reverse: "⇄", draw2: "+2", wild: "★", wild4: "+4" };
+  var AVA_COLORS = ["#37d67a", "#4db2ff", "#ffb03a", "#ff7ab6", "#b388ff", "#ffd23e"];
+  var DEFAULT_NAMES = ["Khiladi 1", "Khiladi 2", "Khiladi 3", "Khiladi 4", "Khiladi 5", "Khiladi 6"];
+  var GAMES = {
+    uno:    { label: "UNO",        brand: "UNO",        max: 6, intro: "<span class='hl'>2 se 6 khiladi</span> khel sakte hain. Kam se kam <span class='hl'>2 join</span> hote hi game start kar sakte ho." },
+    ludo:   { label: "Ludo",       brand: "Ludo",       max: 4, intro: "<span class='hl'>2 se 4 khiladi</span> khel sakte hain. Kam se kam <span class='hl'>2 join</span> hote hi game start kar sakte ho." },
+    snakes: { label: "Saap-Seedi", brand: "Saap-Seedi", max: 4, intro: "<span class='hl'>2 se 4 khiladi</span> khel sakte hain. Kam se kam <span class='hl'>2 join</span> hote hi game start kar sakte ho." }
+  };
+  var selectedGame = "uno";
+  var sessionMode = "private";   /* private = sirf invite wale, public = koi bhi */
+  function maxPlayers() { return GAMES[selectedGame].max; }
+  function gameLabel() { return GAMES[selectedGame].label; }
+  function modeLabel() { return sessionMode === "private" ? "Private" : "Public"; }
+
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function slimeSVG(color, happy) {
+    var mouth = happy
+      ? '<path d="M38 62 Q50 74 62 62" stroke="#0a2f16" stroke-width="4" fill="none" stroke-linecap="round"/>'
+      : '<path d="M40 64 Q50 70 60 64" stroke="#0a2f16" stroke-width="4" fill="none" stroke-linecap="round"/>';
+    return '<svg viewBox="0 0 100 92" aria-hidden="true">' +
+      '<path d="M50 6 C72 6 88 34 88 58 C88 78 72 88 50 88 C28 88 12 78 12 58 C12 34 28 6 50 6 Z" fill="' + color + '"/>' +
+      '<ellipse cx="34" cy="34" rx="10" ry="14" fill="rgba(255,255,255,.45)" transform="rotate(-18 34 34)"/>' +
+      '<circle cx="38" cy="52" r="5" fill="#0a2f16"/><circle cx="62" cy="52" r="5" fill="#0a2f16"/>' +
+      '<circle cx="39.8" cy="50.2" r="1.8" fill="#fff"/><circle cx="63.8" cy="50.2" r="1.8" fill="#fff"/>' +
+      '<ellipse cx="27" cy="63" rx="6" ry="4" fill="rgba(255,120,140,.55)"/>' +
+      '<ellipse cx="73" cy="63" rx="6" ry="4" fill="rgba(255,120,140,.55)"/>' + mouth + '</svg>';
+  }
+
+  /* ---------- sound ---------- */
+  var soundOn = true, audioCtx = null;
+  function beep(freq, dur, type, delay) {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      var t = audioCtx.currentTime + (delay || 0);
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type || "sine"; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + dur);
+    } catch (e) { /* no audio */ }
+  }
+  var SFX = {
+    join: function () { beep(587, .12, "triangle"); beep(880, .16, "triangle", .09); },
+    play: function () { beep(520, .12, "triangle"); beep(780, .14, "triangle", .07); },
+    draw: function () { beep(330, .12, "sine"); },
+    bad: function () { beep(160, .2, "square"); },
+    special: function () { beep(660, .12, "triangle"); beep(880, .12, "triangle", .09); beep(1180, .18, "triangle", .18); },
+    uno: function () { beep(880, .14, "triangle"); beep(1320, .24, "triangle", .1); },
+    go: function () { beep(784, .14, "triangle"); beep(1046, .3, "triangle", .12); },
+    win: function () { [523, 659, 784, 1046].forEach(function (f, i) { beep(f, .24, "triangle", i * .13); }); }
+  };
+
+  /* ---------- state ---------- */
+  var lobbyNames = DEFAULT_NAMES.slice();
+  var joined = [false, false, false, false, false, false];
+  var names = ["Khiladi 1", "Khiladi 2"];   /* game me baithe khiladi */
+  var avaOf = [0, 1];                        /* har khiladi ka slot/rang */
+  var players, drawPileArr, discard, currentColor, turn, direction, round, scores;
+  var hasDrawn, gameOver, pendingWildIdx, started, handHidden;
+  scores = [0, 0]; round = 1; started = false; gameOver = true;
+  handHidden = true; pendingWildIdx = -1; hasDrawn = false; direction = 1;
+  var boardTurn = 0, boardOver = true, boardBusy = false, pendingDice = 0, boardSession = 0;
+  var ludoTokens = [], sixStreak = 0, snakePos = [];
+
+  /* ---------- invite / session ---------- */
+  function genCode() {
+    var chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", code = "";
+    for (var i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    return code;
+  }
+  var sessionCode = genCode();
+  var invites = {};       /* invite code -> {name, username} */
+  var inviteCounter = 0;
+  var lastInvite = null;  /* {name, username, code, link, message, inlineQuery} */
+  /* link se aaye hain to session wahi wala khulega jo GC me bheja gaya tha */
+  var arrivedViaLink = false, arrivedCode = "", arrivedUsernameLock = "";
+  var arrivedRole = null;  /* "host" | "guest" | null (abhi chuna nahi) */
+  var sessionStarted = false;
+  /* Whisper-style private: startapp = game_private_code_hostId_invitedIds
+     (invitedIds '-' se separated Telegram user ids). Sirf hostId ya
+     invitedIds me hone wala hi lobby join karega, baki ko reject screen. */
+  var whisperHostTgId = "", whisperInvitedTgIds = [], whisperPrivate = false;
+  var accessRejected = false;
+  var whisperJoinedTg = {};  /* host ke paas: tgId -> roster id (reload dedupe) */
+  function isWhisperAllowed(tgId) {
+    return !!tgId && (tgId === whisperHostTgId ||
+      whisperInvitedTgIds.indexOf(tgId) !== -1);
+  }
+  function showAccessRejected() {
+    accessRejected = true;
+    pendingJoin = false;
+    if (joinTimer) { clearInterval(joinTimer); joinTimer = null; }
+    if (!myTgId) {
+      $("rejectText").innerHTML = "<b>Host ne tumhe invite nahi kiya</b> — ya tum Telegram ke bahar se khol rahe ho, isliye tumhari pehchan nahi mili.";
+      $("rejectNote").textContent = "Ye private game sirf host aur invite kiye gaye doston ke liye hai. GC me host ke invite wale button se Telegram ke andar hi kholo.";
+    } else {
+      $("rejectText").innerHTML = "<b>Host ne tumhe invite nahi kiya</b> — isliye ye game tumhare liye nahi khulega.";
+      $("rejectNote").textContent = "Is lobby me sirf host aur jinko host ne invite kiya hai, wahi aa sakte hain. Khelna hai to host se bolo — wo GC me tumhe tag karke invite kare, fir usi button se aana.";
+    }
+    $("lobbyOverlay").classList.remove("show");
+    $("rejectOverlay").classList.add("show");
+  }
+
+  /* ---------- live session (MQTT) ----------
+     Host authoritative hai: lobby, game start aur har move host ke phone
+     se sync hota hai. Guest sirf request bhejta hai (join / chaal), host
+     check karke state sabko bhejta hai. UNO ke cards har khiladi ko uske
+     apne private topic par jate hain — dusro ke card UI me nahi dikhte. */
+  var MQTT_URL = "wss://broker.emqx.io:8084/mqtt";
+  function randToken(n) {
+    var chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", out = "";
+    for (var i = 0; i < n; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+  var myId = "p" + randToken(12).toLowerCase();  /* random id — Telegram id broker par nahi jata */
+  var isHost = null;            /* true = host, false = guest, null = abhi role chuna nahi */
+  var hostId = "";
+  var roster = [];              /* [{id,name,slot,username,online,host}] */
+  var playerIds = [];           /* game me names ke saath wala order */
+  var mqttClient = null, connLive = false;
+  var publishTimer = null, stateSeq = 0, lastStateSeq = -1;
+  var lastState = null, lastHand = null, lastShoutSeq = 0;
+  var pendingJoin = false, joinTimer = null, joinCodeUsed = "";
+  var manualSearching = false, manualCode = "";
+  var currentDice = 6, endInfo = null, shoutInfo = null, builtBoardGame = "";
+  var wasJoined = false;
+
+  function topicBase() {
+    return "slime-game/v1/" + gameKey() + "_" + sessionMode + "_" + sessionCode;
+  }
+  function myRosterEntry() {
+    for (var i = 0; i < roster.length; i++) if (roster[i].id === myId) return roster[i];
+    return null;
+  }
+  function myIndex() { return playerIds.indexOf(myId); }
+  function setConn(state, text) {
+    var pill = $("connPill");
+    if (!pill) return;
+    pill.className = "conn-pill" + (state === "live" ? " live" : state === "off" ? " off" : "");
+    $("connText").textContent = text;
+  }
+  function syncRosterToLobby() {
+    joined = [false, false, false, false, false, false];
+    lobbyNames = DEFAULT_NAMES.slice();
+    roster.forEach(function (r) {
+      if (r.slot < MAX_PLAYERS) { joined[r.slot] = true; lobbyNames[r.slot] = r.name; }
+    });
+  }
+  function connectMqtt() {
+    if (accessRejected) return;  /* bina invite wala session se judega hi nahi */
+    if (typeof mqtt === "undefined") {
+      setConn("off", "Live connect nahi ho paya — net check karke page phir kholo");
+      return;
+    }
+    if (mqttClient) { try { mqttClient.end(true); } catch (e) {} mqttClient = null; }
+    connLive = false;
+    setConn("", "Live connect ho raha hai…");
+    var base = topicBase();
+    var client = mqtt.connect(MQTT_URL, {
+      clientId: "slime-" + myId + "-" + randToken(6).toLowerCase(),
+      clean: true, reconnectPeriod: 2500, connectTimeout: 9000,
+      will: { topic: base + "/presence/" + myId,
+              payload: JSON.stringify({ online: false }), qos: 1, retain: true }
+    });
+    mqttClient = client;
+    client.on("connect", function () {
+      if (mqttClient !== client) return;
+      connLive = true;
+      setConn("live", "Live hai — sab phone sync honge");
+      client.subscribe([base + "/state", base + "/req",
+        base + "/presence/+", base + "/hand/" + myId], { qos: 1 });
+      if (manualSearching) {
+        client.subscribe(["slime-game/v1/+/state",
+          "slime-game/v1/+/hand/" + myId], { qos: 1 });
+      }
+      client.publish(base + "/presence/" + myId,
+        JSON.stringify({ online: true }), { qos: 1, retain: true });
+      if (isHost) publishState();
+      else if (pendingJoin) sendJoinReq();
+      else if (myRosterEntry()) sendReq({ type: "hello" });
+    });
+    client.on("message", function (topic, payload) {
+      if (mqttClient !== client) return;
+      onMqttMessage(topic, payload.toString());
+    });
+    client.on("offline", function () {
+      if (mqttClient !== client) return;
+      connLive = false;
+      setConn("off", "Connection gaya — phir judne ki koshish ho rahi hai…");
+    });
+    client.on("error", function () {
+      if (mqttClient !== client) return;
+      setConn("off", "Live connect me dikkat hai — net check karo");
+    });
+  }
+  function onMqttMessage(topic, text) {
+    var msg;
+    try { msg = JSON.parse(text); } catch (e) { return; }
+    var parts = topic.split("/");
+    var kind = parts[3];
+    if (kind === "presence") {
+      var pid = parts[4];
+      if (pid === myId) return;
+      var changed = false;
+      roster.forEach(function (r) {
+        if (r.id === pid && r.online !== !!msg.online) { r.online = !!msg.online; changed = true; }
+      });
+      if (!msg.online && pid === hostId && !isHost) {
+        setConn("off", "Host ka connection gaya hai — wo wapas aayega to game chalega");
+        setInviteMsg("Host abhi offline hai. Wo wapas aate hi lobby/game phir chal padega.", true);
+      } else if (msg.online && pid === hostId && !isHost && connLive) {
+        setConn("live", "Live hai — sab phone sync honge");
+      }
+      if (changed) { updateLobby(); if (isHost) schedulePublish(); }
+      return;
+    }
+    if (kind === "req") {
+      if (isHost && msg.id && msg.id !== myId) hostHandleReq(msg);
+      return;
+    }
+    if (kind === "hand") {
+      if (msg.type === "reject") {
+        pendingJoin = false;
+        if (joinTimer) { clearInterval(joinTimer); joinTimer = null; }
+        setInviteMsg(msg.msg || "Join nahi ho paya.", true);
+        SFX.bad();
+        updateLobby();
+      } else if (msg.type === "hand") {
+        lastHand = (Array.isArray(msg.hand) ? msg.hand : [])
+          .map(validCard).filter(function (c) { return !!c; }).slice(0, 40);
+        if (lastState && lastState.started) applySnapshot(lastState);
+      }
+      return;
+    }
+    if (kind === "state") {
+      if (manualSearching) {
+        if (msg.code !== manualCode.split("-")[0]) return;
+        var inRoster = (msg.roster || []).some(function (r) { return r.id === myId; });
+        if (!inRoster) return;
+        manualSearching = false;
+        selectedGame = msg.game; sessionMode = msg.mode; sessionCode = msg.code;
+        isHost = false; hostId = msg.hostId; arrivedViaLink = true;
+        arrivedCode = manualCode; arrivedRole = "guest";
+        buildLobby(); updatePickerUI();
+        connectMqtt();
+        applyState(msg);
+        return;
+      }
+      if (topic !== topicBase() + "/state") return;
+      if (isHost) return;
+      if (msg.hostId === myId) {
+        if (isHost === null) {
+          isHost = true; arrivedRole = "host"; hostId = myId;
+          roster = msg.roster || [];
+          syncRosterToLobby();
+          started = false; sessionStarted = false; endInfo = null;
+          $("lobbyOverlay").classList.add("show");
+          buildLobby(); updatePickerUI();
+          publishState();
+          setInviteMsg(msg.started
+            ? "Tum host bankar wapas aa gaye — beech wala game band ho gaya hai, lobby se phir start karo."
+            : "Tum host bankar wapas aa gaye — lobby wahi hai.");
+        }
+        return;
+      }
+      if (isHost === null) {
+        /* session pehle se khula hai — host ban chuka hai, tum guest ho */
+        isHost = false; arrivedRole = "guest";
+        setInviteMsg("Ye session pehle se khula hai — tum guest bankar join kar sakte ho.");
+      }
+      if (msg.hostId !== hostId) lastStateSeq = -1;
+      hostId = msg.hostId;
+      applyState(msg);
+    }
+  }
+  function buildSnapshot() {
+    if (!started) return null;
+    return {
+      names: names, avaOf: avaOf, playerIds: playerIds,
+      scores: scores, round: round,
+      handCounts: players ? players.map(function (h) { return h.length; }) : [],
+      discard: discard, drawCount: drawPileArr ? drawPileArr.length : 0,
+      currentColor: currentColor, turn: turn, direction: direction,
+      hasDrawn: hasDrawn, gameOver: gameOver,
+      boardTurn: boardTurn, boardOver: boardOver, pendingDice: pendingDice,
+      sixStreak: sixStreak, ludoTokens: ludoTokens, snakePos: snakePos,
+      message: $("message").innerHTML, boardMsg: $("boardMsg").innerHTML,
+      dice: currentDice, endInfo: endInfo, shoutInfo: shoutInfo
+    };
+  }
+  function publishState() {
+    if (!isHost || !mqttClient || !connLive) return;
+    stateSeq++;
+    var state = {
+      v: 1, seq: stateSeq, hostId: myId, game: selectedGame,
+      mode: sessionMode, code: sessionCode, roster: roster,
+      started: started, snapshot: buildSnapshot(), ts: Date.now()
+    };
+    mqttClient.publish(topicBase() + "/state", JSON.stringify(state),
+      { qos: 1, retain: true });
+    if (started && selectedGame === "uno" && players) {
+      playerIds.forEach(function (pid, i) {
+        if (pid === myId) return;
+        mqttClient.publish(topicBase() + "/hand/" + pid,
+          JSON.stringify({ type: "hand", seq: stateSeq, hand: players[i] }), { qos: 0 });
+      });
+    }
+  }
+  function schedulePublish() {
+    if (!isHost) return;
+    if (publishTimer) return;
+    publishTimer = setTimeout(function () { publishTimer = null; publishState(); }, 110);
+  }
+  function clearRetainedState() {
+    if (mqttClient && connLive) {
+      mqttClient.publish(topicBase() + "/state", "", { qos: 1, retain: true });
+      mqttClient.publish(topicBase() + "/presence/" + myId, "", { qos: 1, retain: true });
+    }
+  }
+  /* Broker public hai — wahan se aaya har field untrusted hai.
+     Message me sirf apna <span class='hl'> chalega, baaki sab escape. */
+  function sanitizeMsg(html) {
+    return esc(String(html || "").slice(0, 400))
+      .replace(/&lt;span class=(&quot;|&#39;|")hl(&quot;|&#39;|")&gt;/g, "<span class='hl'>")
+      .replace(/&lt;\/span&gt;/g, "</span>");
+  }
+  function validCard(c) {
+    if (!c) return null;
+    var colors = ["red", "yellow", "green", "blue", "wild"];
+    var values = ["0","1","2","3","4","5","6","7","8","9","skip","reverse","draw2","wild","wild4"];
+    if (colors.indexOf(c.color) === -1 || values.indexOf(String(c.value)) === -1) return null;
+    return { color: c.color, value: String(c.value) };
+  }
+  function clampInt(v, lo, hi, fallback) {
+    v = parseInt(v, 10);
+    if (isNaN(v)) return fallback;
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function applyState(state) {
+    if (state.seq != null && state.seq < lastStateSeq && state.hostId === hostId) return;
+    lastStateSeq = state.seq || 0;
+    lastState = state;
+    if (state.game !== selectedGame || state.mode !== sessionMode) {
+      selectedGame = state.game; sessionMode = state.mode;
+      buildLobby();
+    }
+    sessionCode = String(state.code || sessionCode).slice(0, 12);
+    roster = (Array.isArray(state.roster) ? state.roster : []).slice(0, 6).map(function (r) {
+      return { id: String(r.id || "").slice(0, 40),
+               name: String(r.name || "Khiladi").slice(0, 14),
+               slot: clampInt(r.slot, 0, 5, 0),
+               username: String(r.username || "").slice(0, 33),
+               online: !!r.online, host: !!r.host };
+    });
+    syncRosterToLobby();
+    var me = myRosterEntry();
+    if (me && pendingJoin) {
+      pendingJoin = false;
+      if (joinTimer) { clearInterval(joinTimer); joinTimer = null; }
+      setInviteMsg(me.name + ", tum lobby me join ho gaye! Host start karega to game tumhare phone par bhi khulega.");
+      SFX.join();
+    } else if (!me && wasJoined && !state.started) {
+      setInviteMsg("Tumhe lobby se hata diya gaya hai.", true);
+    }
+    wasJoined = !!me;
+    updatePickerUI();
+    if (state.started && state.snapshot) {
+      applySnapshot(state);
+    } else if (started && !state.started) {
+      /* host lobby me wapas le aaya */
+      started = false; sessionStarted = false; gameOver = true; boardOver = true;
+      endInfo = null;
+      $("endOverlay").classList.remove("show");
+      $("lobbyOverlay").classList.add("show");
+      updateLobby();
+    } else {
+      updateLobby();
+    }
+  }
+  function applySnapshot(state) {
+    var snap = state.snapshot;
+    if (!snap) return;
+    started = true; sessionStarted = true;
+    names = (Array.isArray(snap.names) ? snap.names : []).slice(0, 6)
+      .map(function (n) { return String(n).slice(0, 14); });
+    if (!names.length) return;
+    avaOf = names.map(function (_, i) { return clampInt((snap.avaOf || [])[i], 0, 5, i); });
+    playerIds = names.map(function (_, i) { return String((snap.playerIds || [])[i] || ""); });
+    scores = names.map(function (_, i) { return clampInt((snap.scores || [])[i], 0, 99999, 0); });
+    round = clampInt(snap.round, 1, 999, 1);
+    var me = myIndex();
+    players = names.map(function (_, i) {
+      var count = clampInt((snap.handCounts || [])[i], 0, 40, 0);
+      if (i === me && lastHand) return lastHand.slice();
+      var dummy = [];
+      for (var k = 0; k < count; k++) dummy.push({ color: "red", value: "1" });
+      return dummy;
+    });
+    discard = (Array.isArray(snap.discard) ? snap.discard : [])
+      .map(validCard).filter(function (c) { return !!c; }).slice(-3);
+    if (!discard.length) discard = [{ color: "red", value: "7" }];
+    drawPileArr = [];
+    for (var d = 0; d < clampInt(snap.drawCount, 0, 108, 0); d++)
+      drawPileArr.push({ color: "red", value: "1" });
+    currentColor = COLORS.indexOf(snap.currentColor) >= 0 ? snap.currentColor : "red";
+    turn = clampInt(snap.turn, 0, names.length - 1, 0);
+    direction = snap.direction === -1 ? -1 : 1;
+    hasDrawn = !!snap.hasDrawn; gameOver = !!snap.gameOver; handHidden = false;
+    boardTurn = clampInt(snap.boardTurn, 0, names.length - 1, 0);
+    boardOver = !!snap.boardOver;
+    pendingDice = clampInt(snap.pendingDice, 0, 6, 0);
+    sixStreak = clampInt(snap.sixStreak, 0, 3, 0);
+    ludoTokens = names.map(function (_, i) {
+      var row = Array.isArray(snap.ludoTokens) ? snap.ludoTokens[i] : null;
+      return [0, 1, 2, 3].map(function (t) {
+        return clampInt(row ? row[t] : -1, -1, 56, -1);
+      });
+    });
+    snakePos = names.map(function (_, i) {
+      return clampInt((snap.snakePos || [])[i], 0, 100, 0);
+    });
+    endInfo = snap.endInfo && names[snap.endInfo.winner] != null
+      ? { winner: clampInt(snap.endInfo.winner, 0, names.length - 1, 0),
+          gained: clampInt(snap.endInfo.gained, 0, 99999, 0),
+          detail: String(snap.endInfo.detail || "").slice(0, 200) }
+      : null;
+    $("lobbyOverlay").classList.remove("show");
+    var isUno = selectedGame === "uno";
+    $("unoView").hidden = !isUno;
+    $("boardView").hidden = isUno;
+    if (!isUno && builtBoardGame !== selectedGame) {
+      if (selectedGame === "ludo") buildLudoBoard(); else buildSnakesBoard();
+    }
+    $("roundChip").textContent = names.length + " khiladi";
+    if (snap.message) setMessage(sanitizeMsg(snap.message));
+    if (snap.boardMsg) setBoardMsg(sanitizeMsg(snap.boardMsg));
+    if (snap.dice) setDice(clampInt(snap.dice, 1, 6, 6));
+    if (snap.shoutInfo && snap.shoutInfo.seq > lastShoutSeq) {
+      lastShoutSeq = snap.shoutInfo.seq;
+      shout(String(snap.shoutInfo.text || "").slice(0, 20));
+    }
+    if (isUno) render(); else renderBoard();
+    if (endInfo) {
+      if (selectedGame === "uno") showEnd(endInfo.winner, endInfo.gained);
+      else showBoardEnd(endInfo.winner, endInfo.detail);
+    } else {
+      $("endOverlay").classList.remove("show");
+    }
+    updateSessionCard();
+  }
+  function sendReq(obj) {
+    obj.id = myId;
+    if (!mqttClient || !connLive) return;
+    if (manualSearching) {
+      ["uno", "ludo", "snake"].forEach(function (g) {
+        ["private", "public"].forEach(function (m) {
+          mqttClient.publish("slime-game/v1/" + g + "_" + m + "_" +
+            manualCode.split("-")[0] + "/req", JSON.stringify(obj), { qos: 1 });
+        });
+      });
+      return;
+    }
+    mqttClient.publish(topicBase() + "/req", JSON.stringify(obj), { qos: 1 });
+  }
+  function myDisplayName() {
+    var typed = $("myNameInput") ? $("myNameInput").value.trim().slice(0, 14) : "";
+    return typed || myName || "Khiladi";
+  }
+  function sendJoinReq() {
+    var req = { type: "join", name: myDisplayName(), username: myUsername,
+                code: joinCodeUsed || arrivedCode || sessionCode };
+    /* Whisper private me host meri Telegram id invite list se milayega */
+    if (whisperPrivate) req.tgId = myTgId;
+    sendReq(req);
+  }
+  function requestJoin(code) {
+    if (accessRejected) { showAccessRejected(); return; }
+    if (myRosterEntry()) return;
+    joinCodeUsed = code || arrivedCode || sessionCode;
+    pendingJoin = true;
+    sendJoinReq();
+    if (joinTimer) clearInterval(joinTimer);
+    joinTimer = setInterval(function () {
+      if (!pendingJoin || myRosterEntry()) { clearInterval(joinTimer); joinTimer = null; return; }
+      sendJoinReq();
+    }, 2500);
+    setInviteMsg(whisperPrivate
+      ? "Host ne tumhe invite kiya hai — join request bhej di hai, host ke phone par naam aate hi tum lobby me dikhoge…"
+      : connLive
+      ? "Host ko join request bhej di hai — host ke phone par tumhara naam aate hi tum lobby me dikhoge…"
+      : "Live connect ho raha hai — judte hi join request host ko jayegi…");
+    updateLobby();
+  }
+  function hostReject(id, msg) {
+    if (mqttClient && connLive) {
+      mqttClient.publish(topicBase() + "/hand/" + id,
+        JSON.stringify({ type: "reject", msg: msg }), { qos: 1 });
+    }
+  }
+  function hostHandleReq(req) {
+    if (req.type === "hello") { publishState(); return; }
+    if (req.type === "leave") {
+      if (!started) {
+        roster = roster.filter(function (r) { return r.id !== req.id; });
+        syncRosterToLobby(); updateLobby(); publishState();
+      } else {
+        roster.forEach(function (r) { if (r.id === req.id) r.online = false; });
+        updateLobby(); publishState();
+      }
+      return;
+    }
+    if (req.type === "rename") {
+      roster.forEach(function (r) {
+        if (r.id === req.id) r.name = String(req.name || r.name).slice(0, 14);
+      });
+      syncRosterToLobby(); updateLobby(); publishState();
+      return;
+    }
+    if (req.type === "action") { hostHandleAction(req); return; }
+    if (req.type !== "join") return;
+    var existing = null;
+    roster.forEach(function (r) { if (r.id === req.id) existing = r; });
+    if (existing) { existing.online = true; publishState(); return; }
+    if (started) { hostReject(req.id, "Game shuru ho chuka hai — agle game ke liye host se bolo lobby me wapas aaye."); return; }
+    var code = normalizeCode(req.code || "");
+    var inviteToConsume = "";
+    if (sessionMode === "private" && whisperPrivate) {
+      /* Whisper: sirf hostId/invitedIds wali Telegram id hi andar aayegi.
+         Page par bhi yahi check hota hai — ye host taraf ki dusri parat hai. */
+      var reqTgId = String(req.tgId || "");
+      if (code !== sessionCode || !isWhisperAllowed(reqTgId) ||
+          reqTgId === whisperHostTgId) {
+        hostReject(req.id, "Ye private game hai — host ne tumhe invite nahi kiya, isliye join nahi hoga.");
+        return;
+      }
+      /* Wahi invited dost page reload karke aaya ho to purani jagah hata do */
+      var oldRosterId = whisperJoinedTg[reqTgId];
+      if (oldRosterId && oldRosterId !== req.id) {
+        roster = roster.filter(function (r) { return r.id !== oldRosterId; });
+      }
+      whisperJoinedTg[reqTgId] = req.id;
+    } else if (sessionMode === "private") {
+      var inv = invites[code];
+      if (!inv) {
+        hostReject(req.id, "Ye private session hai — tumhara invite nahi mila. Host se apne naam ka invite mango, usi button se aao.");
+        return;
+      }
+      if (inv.username && req.username && inv.username !== req.username) {
+        hostReject(req.id, "Ye private invite @" + inv.username + " ke liye hai — tum @" + req.username + " ho, isliye join nahi hoga.");
+        return;
+      }
+      if (inv.username && !req.username) {
+        hostReject(req.id, "Ye invite @" + inv.username + " ke liye lock hai — Telegram se kholo taaki tumhara @username dikhe.");
+        return;
+      }
+      inviteToConsume = code;
+    } else if (code !== sessionCode) {
+      hostReject(req.id, "Ye code is public session ka nahi hai — sahi link/code se aao.");
+      return;
+    }
+    if (roster.length >= maxPlayers()) { hostReject(req.id, "Lobby full hai — " + maxPlayers() + " khiladi ho gaye."); return; }
+    if (inviteToConsume) { delete invites[inviteToConsume]; renderInvites(); }
+    var usedSlots = {};
+    roster.forEach(function (r) { usedSlots[r.slot] = true; });
+    var slot = -1;
+    for (var i = 1; i < maxPlayers(); i++) if (!usedSlots[i]) { slot = i; break; }
+    if (slot === -1) { hostReject(req.id, "Lobby full hai."); return; }
+    var name = String(req.name || "Khiladi").trim().slice(0, 14) || "Khiladi";
+    var base = name, suffix = 2;
+    while (roster.some(function (r) { return r.name.toLowerCase() === name.toLowerCase(); })) {
+      name = (base + " " + suffix).slice(0, 14); suffix++;
+    }
+    roster.push({ id: req.id, name: name, slot: slot,
+                  username: req.username || "", online: true, host: false });
+    roster.sort(function (a, b) { return a.slot - b.slot; });
+    syncRosterToLobby();
+    updateLobby();
+    publishState();
+    setInviteMsg(name + " lobby me join ho gaya! (" + roster.length + "/" + maxPlayers() + ")");
+    SFX.join();
+  }
+  function hostHandleAction(req) {
+    if (!started) return;
+    var idx = playerIds.indexOf(req.id);
+    if (idx === -1) return;
+    if (selectedGame === "uno") {
+      if (turn !== idx || gameOver) return;
+      if (req.action === "play") {
+        for (var i = 0; i < players[idx].length; i++) {
+          var c = players[idx][i];
+          if (c.color === req.color && c.value === req.value && isPlayable(c)) {
+            if (c.color === "wild" && COLORS.indexOf(req.chosenColor) === -1) return;
+            playCard(idx, i, req.chosenColor || null);
+            return;
+          }
+        }
+      } else if (req.action === "draw") humanDraw();
+      else if (req.action === "pass") humanPass();
+    } else {
+      if (boardTurn !== idx || boardOver) return;
+      if (req.action === "roll") { rollDice.fromHostAction = true; rollDice(); rollDice.fromHostAction = false; }
+      else if (req.action === "move") moveLudo(req.token);
+    }
+  }
+  function sendAction(action, data) {
+    var obj = { type: "action", action: action };
+    if (data) for (var k in data) obj[k] = data[k];
+    sendReq(obj);
+  }
+  function hostJoinLocal() {
+    if (accessRejected) { showAccessRejected(); return; }
+    if (myRosterEntry()) return;
+    roster = roster.filter(function (r) { return r.slot !== 0; });
+    roster.push({ id: myId, name: myDisplayName(), slot: 0,
+                  username: myUsername, online: true, host: true });
+    roster.sort(function (a, b) { return a.slot - b.slot; });
+    hostId = myId;
+    syncRosterToLobby();
+    updateLobby();
+    publishState();
+    SFX.join();
+  }
+  function kickPlayer(id) {
+    if (!isHost || started) return;
+    roster = roster.filter(function (r) { return r.id !== id; });
+    syncRosterToLobby(); updateLobby(); publishState();
+  }
+
+  function setInviteMsg(text, isErr) {
+    var el = $("inviteMsg");
+    el.textContent = text || "";
+    el.className = "invite-msg" + (isErr ? " err" : "");
+  }
+  /* Invite link seedha mini app kholta hai (bot DM ya GitHub link nahi dikhta).
+     startapp payload: game_mode_code, private invite: game_private_CODE-n,
+     @username lock ho to aakhir me -u<username>. Bot ka Play button bhi yahi
+     format bhejta hai (snake = Saap-Seedi). */
+  function gameKey() { return selectedGame === "snakes" ? "snake" : selectedGame; }
+  function startAppPayload(code, username) {
+    var payload = gameKey() + "_" + sessionMode + "_" + code;
+    if (username) payload += "-u" + username;
+    return payload;
+  }
+  function inviteLinkFor(code, username) {
+    return "https://t.me/" + BOT_USERNAME + "/" + APP_SHORT_NAME +
+      "?startapp=" + startAppPayload(code, username);
+  }
+  /* GC ke andar invite card ke liye bot ko ye inline query jayegi:
+     "game ludo private ABC234-1" — bot is par Join button wala card dega. */
+  function inlineQueryFor(code) {
+    return "game " + gameKey() + " " + sessionMode + " " + code;
+  }
+  function shareUrlFor(link, message) {
+    return "https://t.me/share/url?url=" + encodeURIComponent(link) +
+      "&text=" + encodeURIComponent(message);
+  }
+  function pendingInviteCount() { return Object.keys(invites).length; }
+  function renderInvites() {
+    var box = $("invitedList");
+    box.innerHTML = Object.keys(invites).map(function (code) {
+      var inv = invites[code];
+      return '<div class="invited-item"><span class="who-inv">' + esc(inv.name) +
+        (inv.username ? " (@" + esc(inv.username) + ")" : "") +
+        '<small>Invite bheja gaya · uske phone se join hote hi yahan dikhega · code ' + esc(code) + '</small></span>' +
+        '<button class="cancel-btn" data-cancel="' + esc(code) + '" aria-label="' +
+        esc(inv.name) + ' ka invite radd karo">Radd karo</button></div>';
+    }).join("");
+    box.querySelectorAll("[data-cancel]").forEach(function (btn) {
+      btn.addEventListener("click", function () { cancelInvite(btn.getAttribute("data-cancel")); });
+    });
+  }
+  function makeInvite() {
+    if (sessionMode !== "private" || whisperPrivate) return;
+    if (!isHost) { setInviteMsg("Invite sirf host bhej sakta hai.", true); return; }
+    if (!myRosterEntry()) { setInviteMsg("Pehle tum host bankar join karo, fir dost ko invite bhejo.", true); return; }
+    var name = $("inviteName").value.trim().slice(0, 14);
+    var username = $("inviteUsername").value.trim().replace(/^@/, "").toLowerCase();
+    if (!name && username) name = username.slice(0, 14);
+    if (!name) { setInviteMsg("Jise bulana hai, pehle uska naam ya @username likho.", true); return; }
+    if (username && !/^[a-z0-9_]{5,32}$/.test(username)) {
+      setInviteMsg("@username sahi nahi lag raha — bina @ ke, sirf akshar/number/_ likho.", true);
+      return;
+    }
+    if (joined.some(function (j, i) {
+      return j && lobbyNames[i].toLowerCase() === name.toLowerCase();
+    }) || Object.keys(invites).some(function (c) {
+      return invites[c].name.toLowerCase() === name.toLowerCase() ||
+        (username && invites[c].username === username);
+    })) {
+      setInviteMsg(name + " pehle se lobby me hai ya use invite ja chuka hai.", true);
+      return;
+    }
+    var guestsJoined = roster.length - 1;
+    if (guestsJoined + pendingInviteCount() >= maxPlayers() - 1) {
+      setInviteMsg("Lobby full hai — " + maxPlayers() + " se zyada khiladi nahi aa sakte, aur invite nahi bhej sakte.", true);
+      SFX.bad();
+      return;
+    }
+    inviteCounter++;
+    var code = sessionCode + "-" + randToken(4);
+    invites[code] = { name: name, username: username };
+    var link = inviteLinkFor(code, username);
+    var message = (username ? "@" + username + " " : name + ", ") +
+      "Slime " + gameLabel() + " khelo mere saath! Ye private session hai — " +
+      "invite sirf tumhare liye hai. Button dabakar join karo.";
+    lastInvite = { name: name, username: username, code: code, link: link,
+                   message: message, inlineQuery: inlineQueryFor(code) };
+    $("inviteLink").value = link;
+    $("inviteCodeNote").innerHTML = "Ye invite sirf <b>" + esc(name) + "</b>" +
+      (username ? " (@" + esc(username) + ")" : "") +
+      " ke liye hai — GC me dikhega sabko, par join sirf wahi kar payega. Uska code: " +
+      '<span class="session-code">' + esc(code) + "</span>";
+    $("tgShareBtn").href = shareUrlFor(link, message);
+    $("inviteResult").classList.add("show");
+    $("inviteName").value = "";
+    $("inviteUsername").value = "";
+    renderInvites();
+    setInviteMsg(name + " ka invite taiyaar hai — “GC me invite bhejo” dabakar group chuno. Wo button dabate hi uske phone se join hoga aur yahan dikhega.");
+    SFX.join();
+  }
+  function showPublicLink() {
+    var link = inviteLinkFor(sessionCode, "");
+    var message = "Slime " + gameLabel() + " ka public session khula hai — jo chahe join kar sakta hai! " +
+      "Button dabakar lobby me aa jao.";
+    lastInvite = { name: "sab doston", username: "", code: sessionCode, link: link,
+                   message: message, inlineQuery: inlineQueryFor(sessionCode) };
+    $("inviteLink").value = link;
+    $("inviteCodeNote").innerHTML = "Ye <b>public</b> link hai — GC me jise dikhega, wo bina invite ke join kar sakta hai. Code: " +
+      '<span class="session-code">' + esc(sessionCode) + "</span>";
+    $("tgShareBtn").href = shareUrlFor(link, message);
+    $("inviteResult").classList.add("show");
+  }
+  function openSharePicker() {
+    if (!lastInvite) return;
+    var url = shareUrlFor(lastInvite.link, lastInvite.message);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
+    else window.open(url, "_blank");
+  }
+  /* GC ke andar hi invite: Telegram ka chat picker khulega, group chunte hi
+     bot ka invite card wahi jayega (bot me inline mode on hona chahiye).
+     Card na aaye to Share wala button hamesha kaam karega. */
+  function sendInviteToGC() {
+    if (!lastInvite) {
+      setInviteMsg(sessionMode === "private"
+        ? "Pehle dost ka naam likhkar invite banao, fir GC me bhejo."
+        : "Public link taiyaar hai — ek baar phir dabao.", true);
+      return;
+    }
+    if (inTelegram && tg.switchInlineQuery) {
+      setInviteMsg("Apna group (GC) chuno, fir invite card par tap karo — card wahi chala jayega. Card na aaye to “Share karo” use karo.");
+      try {
+        tg.switchInlineQuery(lastInvite.inlineQuery, ["groups", "users"]);
+        return;
+      } catch (e) { /* neeche share picker khulega */ }
+    }
+    openSharePicker();
+  }
+  function copyInvite() {
+    if (!lastInvite) return;
+    var text = lastInvite.message + "\n" + lastInvite.link;
+    function done(ok) {
+      setInviteMsg(ok ? "Copy ho gaya! Ab bhej do."
+        : "Copy nahi hua — link par long-press karke khud copy kar lo.", !ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallback(); });
+    } else fallback();
+    function fallback() {
+      var input = $("inviteLink");
+      input.focus(); input.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      done(ok);
+    }
+  }
+  function freeSlot(fromIdx) {
+    for (var i = fromIdx; i < maxPlayers(); i++) if (!joined[i]) return i;
+    return -1;
+  }
+  function cancelInvite(code) {
+    if (!isHost) return;
+    var inv = invites[code];
+    if (!inv) return;
+    delete invites[code];
+    renderInvites();
+    setInviteMsg(inv.name + " ka invite radd kar diya — ab wo is code se join nahi kar sakta.");
+  }
+  function normalizeCode(raw) {
+    return String(raw || "").trim().toUpperCase().replace(/\s+/g, "")
+      .replace(/_([A-Z0-9]+)$/, "-$1");
+  }
+  function joinByCode() {
+    if (accessRejected) { showAccessRejected(); return; }
+    var code = normalizeCode($("joinCode").value);
+    if (!code) { setInviteMsg("Pehle apna code daalo.", true); return; }
+    if ($("joinName").value.trim()) $("myNameInput").value = $("joinName").value.trim();
+    var sessionPart = code.split("-")[0];
+    if (isHost && sessionPart === sessionCode) {
+      setInviteMsg("Tum is session ke host ho — ye code doston ke liye hai. GC me invite bhejo, wo apne phone se join honge.", true);
+      return;
+    }
+    if (arrivedViaLink && sessionPart === sessionCode) {
+      /* isi session ka code hai */
+      if (sessionMode === "private" && code === sessionCode) {
+        setInviteMsg("Ye private session hai — sirf session code se join nahi hoga. Host GC me tumhare naam ka invite bhejega, usi button se aana.", true);
+        SFX.bad();
+        return;
+      }
+      if (arrivedUsernameLock && myUsername && arrivedUsernameLock !== myUsername) {
+        setInviteMsg("Ye private invite @" + arrivedUsernameLock + " ke liye hai — tum @" +
+          myUsername + " ho, isliye join nahi hoga. Host se apna invite mango.", true);
+        SFX.bad();
+        return;
+      }
+      isHost = false; arrivedRole = "guest"; arrivedCode = code;
+      requestJoin(code);
+      updateSessionCard();
+      return;
+    }
+    /* Dusra session code haath se daala hai: game/mode code se pata nahi
+       chalta, isliye har combination par host ko request jayegi — jis
+       session ka host jawab dega, wahi khul jayega. */
+    if (!isHost && myRosterEntry()) sendReq({ type: "leave" });
+    clearRetainedState();
+    roster = []; wasJoined = false;
+    syncRosterToLobby();
+    manualSearching = true;
+    manualCode = code;
+    isHost = false; arrivedRole = "guest";
+    connectMqtt();
+    requestJoin(code);
+    setInviteMsg("Session dhundh raha hu — host online hote hi tum lobby me join ho jaoge…");
+    updateSessionCard();
+  }
+
+  /* ---------- session card ---------- */
+  function updateSessionCard() {
+    var title = $("sessTitle");
+    if (!title) return;
+    var n = roster.length, max = maxPlayers();
+    title.textContent = gameLabel() + " · " + modeLabel() + " session";
+    $("sessCode").textContent = sessionCode;
+    $("sessStatus").textContent = sessionStarted ? "Game chal raha hai — sab phone par live"
+      : n >= max ? "Lobby full hai (" + n + "/" + max + ")"
+      : n >= MIN_PLAYERS ? "Taiyaar hai — host start kar sakta hai (" + n + "/" + max + " join)"
+      : "Intezaar hai — kam se kam " + MIN_PLAYERS + " khiladi chahiye (" + n + "/" + max + " join)";
+    var needRole = arrivedViaLink && isHost === null && !accessRejected;
+    $("roleRow").hidden = !needRole;
+    $("sessRole").textContent = needRole
+      ? "Tum GC wale button se is session me aaye ho. Host tum ho, ya join karne aaye ho?"
+      : whisperPrivate
+        ? (isHost
+          ? "Tum is private game ke host ho — sirf jinko tumne invite kiya hai wahi lobby me aa payenge, baki sab ko saaf mana dikhega."
+          : "Host ne tumhe invite kiya hai — isliye tum is private lobby me join ho sakte ho. Naam check karke Join karo dabao.")
+      : isHost ? "Tum is session ke host ho — doston ko invite karo, unka join yahi dikhega. 2+ hote hi start karo."
+      : sessionMode === "private"
+        ? "Tum invite wale mehman ho — naam check karke Join karo dabao, host ke phone par tum dikhoge."
+        : "Tum public session me aaye ho — naam check karke Join karo dabao, host ke phone par tum dikhoge.";
+    $("sessSteps").textContent = whisperPrivate
+      ? "Whisper private aise chalega: GC me host ne jinko tag karke invite kiya hai, sirf wahi button dabakar lobby me aayenge. Bina invite wala button dabayega to use “host ne invite nahi kiya” dikhega. 2+ join hote hi host start karega, game sabke phone par live chalega."
+      : sessionMode === "private"
+      ? "Private aise chalega: 1) Host join kare. 2) Dost ka naam/@username likhkar invite banaye aur GC me bheje. 3) Dost apne phone par button dabakar join kare — sirf wahi aa payega, baaki koi nahi. 4) Host start kare, game sabke phone par live chalega."
+      : "Public aise chalega: 1) Host join kare. 2) GC me public card bheje. 3) Jo chahe apne phone par button dabakar join kare, invite ki zaroorat nahi. 4) Host start kare, game sabke phone par live chalega.";
+    $("newSessionBtn").hidden = !isHost || whisperPrivate;
+  }
+  function chooseRole(role) {
+    if (accessRejected) { showAccessRejected(); return; }
+    if (role === "host") {
+      isHost = true; arrivedRole = "host"; hostId = myId;
+      connectMqtt();
+      hostJoinLocal();
+      setInviteMsg("Tum host ban gaye. Ab doston ko GC me invite karo — wo join karte hi yahan dikhenge.");
+    } else {
+      isHost = false; arrivedRole = "guest";
+      $("joinCode").value = arrivedCode;
+      if (sessionMode === "public") requestJoin(arrivedCode || sessionCode);
+      else if (/-[A-Z0-9]+$/i.test(arrivedCode)) requestJoin(arrivedCode);
+      else setInviteMsg("Private session hai — host ne tumhare naam ka invite bheja hoga, usi button se aao. Sirf session code se join nahi hoga.", true);
+    }
+    updateSessionCard();
+    updateLobby();
+  }
+
+  /* ---------- deck / rules helpers ---------- */
+  function buildDeck() {
+    var deck = [], i, n;
+    COLORS.forEach(function (color) {
+      deck.push({ color: color, value: "0" });
+      for (n = 1; n <= 9; n++) {
+        deck.push({ color: color, value: String(n) });
+        deck.push({ color: color, value: String(n) });
+      }
+      ["skip", "reverse", "draw2"].forEach(function (v) {
+        deck.push({ color: color, value: v });
+        deck.push({ color: color, value: v });
+      });
+    });
+    for (i = 0; i < 4; i++) {
+      deck.push({ color: "wild", value: "wild" });
+      deck.push({ color: "wild", value: "wild4" });
+    }
+    return deck;
+  }
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function topCard() { return discard[discard.length - 1]; }
+  function isPlayable(card) {
+    if (card.color === "wild") return true;
+    if (card.color === currentColor) return true;
+    return card.value === topCard().value;
+  }
+  function cardPoints(card) {
+    if (card.value === "wild" || card.value === "wild4") return 50;
+    if (card.value === "skip" || card.value === "reverse" || card.value === "draw2") return 20;
+    return parseInt(card.value, 10);
+  }
+  function faceOf(card) { return SYMBOL[card.value] || card.value; }
+  function describe(card) {
+    if (card.value === "wild") return "Wild ★";
+    if (card.value === "wild4") return "Wild +4";
+    var nm = { skip: "Skip ⊘", reverse: "Ulta ⇄", draw2: "+2" };
+    return COLOR_HI[card.color] + " " + (nm[card.value] || card.value);
+  }
+  function sortHand(p) {
+    var order = { red: 0, yellow: 1, green: 2, blue: 3, wild: 4 };
+    players[p].sort(function (a, b) {
+      if (order[a.color] !== order[b.color]) return order[a.color] - order[b.color];
+      return faceOf(a).localeCompare(faceOf(b));
+    });
+  }
+  function playerCount() { return players.length; }
+  function nextIdx(from, steps) {
+    var n = playerCount();
+    return ((from + direction * steps) % n + n) % n;
+  }
+
+  /* ---------- lobby ---------- */
+  function joinedCount() {
+    var n = 0;
+    for (var i = 0; i < maxPlayers(); i++) if (joined[i]) n++;
+    return n;
+  }
+  function slotLabel(i) {
+    if (i === 0) return "Host";
+    return "Khiladi " + (i + 1);
+  }
+  function buildLobby() {
+    var dots = "", slots = "", i;
+    for (i = 0; i < maxPlayers(); i++) dots += '<i id="dot' + i + '"></i>';
+    $("joinDots").innerHTML = dots;
+    for (i = 0; i < maxPlayers(); i++) {
+      slots += '<div class="slot" id="slot' + i + '">' +
+        '<div class="ava" aria-hidden="true">' + slimeSVG(AVA_COLORS[i], true) + '</div>' +
+        '<div class="slot-label" id="slotLabel' + i + '">' + slotLabel(i) + '</div>' +
+        '<input id="name' + i + '" maxlength="14" value="' + esc(lobbyNames[i]) +
+          '" aria-label="Khiladi ' + (i + 1) + ' ka naam" autocomplete="off" readonly />' +
+        '<div class="joined-tag">✓ Join ho gaya</div>' +
+        '<button class="kick-btn" id="kick' + i + '">Hatao</button>' +
+        '<div class="slot-status" id="status' + i + '">Intezaar hai…</div></div>';
+    }
+    $("slots").innerHTML = slots;
+    for (i = 0; i < maxPlayers(); i++) {
+      (function (idx) {
+        $("kick" + idx).addEventListener("click", function () {
+          var entry = roster.filter(function (r) { return r.slot === idx; })[0];
+          if (!entry) return;
+          if (entry.id === myId) leaveSession();
+          else kickPlayer(entry.id);
+        });
+      })(i);
+    }
+  }
+  function updateLobby() {
+    var n = roster.length, max = maxPlayers();
+    for (var i = 0; i < max; i++) {
+      var entry = roster.filter(function (r) { return r.slot === i; })[0];
+      $("slot" + i).className = "slot" + (entry ? " joined" : "");
+      $("dot" + i).className = entry ? "on" : "";
+      $("slotLabel" + i).textContent = slotLabel(i) +
+        (entry && entry.id === myId ? " (tum)" : "");
+      $("name" + i).value = entry ? entry.name : "";
+      $("name" + i).placeholder = sessionMode === "private" && i > 0
+        ? "Invite wala aayega" : "Khali jagah";
+      var kick = $("kick" + i);
+      kick.style.display = entry && (entry.id === myId || isHost) && !started ? "block" : "none";
+      kick.textContent = entry && entry.id === myId ? "Lobby chhodo" : "Hatao";
+      $("status" + i).innerHTML = entry
+        ? '<span class="online-dot' + (entry.online ? "" : " off") + '"></span>' +
+          (entry.online ? esc(entry.name) + " taiyaar hai" : esc(entry.name) + " offline hai")
+        : sessionMode === "private" && i > 0 ? "Invite bhejoge tabhi join hoga"
+        : i === 0 ? "Host ka intezaar hai…" : "Intezaar hai…";
+    }
+    $("joinProgressText").textContent = n + "/" + max + " khiladi join hue" +
+      (n < MIN_PLAYERS ? " · kam se kam " + MIN_PLAYERS + " chahiye"
+        : n < max ? " · aur join kar sakte hain" : " · lobby full!");
+    /* mera join button */
+    var myBtn = $("myJoinBtn"), me = myRosterEntry();
+    if (me) {
+      myBtn.disabled = true;
+      myBtn.textContent = "✓ Join ho gaya";
+    } else if (pendingJoin) {
+      myBtn.disabled = true;
+      myBtn.textContent = "Host ka intezaar…";
+    } else if (isHost === null) {
+      myBtn.disabled = true;
+      myBtn.textContent = "Pehle upar chuno";
+    } else {
+      myBtn.disabled = false;
+      myBtn.textContent = isHost ? "Host — Join karo" : "Join karo";
+    }
+    $("myNameInput").disabled = false;
+    var btn = $("startBtn");
+    if (!isHost) {
+      btn.disabled = true;
+      btn.textContent = me ? "Host start karega — intezaar karo…"
+        : "Join karo, host start karega";
+    } else if (!me) {
+      btn.disabled = true;
+      btn.textContent = "Pehle host join kare, tab start hoga";
+    } else if (n >= MIN_PLAYERS) {
+      btn.disabled = false;
+      btn.textContent = "▶  " + gameLabel() + " start karo (" + n + " khiladi · " + modeLabel() + ")";
+    } else {
+      btn.disabled = true;
+      btn.textContent = sessionMode === "private"
+        ? "Ek dost ko invite karo, wo join kare tab start hoga"
+        : "Ek aur khiladi join kare, tab start hoga";
+    }
+    $("sessionCodeText").textContent = sessionCode;
+    updateSessionCard();
+  }
+  function updatePickerUI() {
+    document.querySelectorAll("[data-game]").forEach(function (btn) {
+      var on = btn.getAttribute("data-game") === selectedGame;
+      btn.classList.toggle("selected", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-mode]").forEach(function (btn) {
+      var on = btn.getAttribute("data-mode") === sessionMode;
+      btn.classList.toggle("selected", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    $("lobbyIntro").innerHTML = GAMES[selectedGame].intro +
+      (whisperPrivate
+        ? " Ye <span class='hl'>private</span> hai — host ne jise invite kiya hai sirf wahi aayega."
+        : sessionMode === "private"
+        ? " Ye <span class='hl'>private</span> hai — sirf jise invite karoge wahi aayega."
+        : " Ye <span class='hl'>public</span> hai — jo chahe join kar sakta hai.");
+    $("brandName").textContent = GAMES[selectedGame].brand;
+    $("brandSub").textContent = modeLabel() + " session";
+    /* Whisper session bot ne banaya hai — game/mode yahan se badalna band,
+       warna invite wale dost purane session par atke reh jayenge */
+    var canPick = isHost && !started && roster.length <= 1 && !whisperPrivate;
+    document.querySelectorAll("[data-game],[data-mode]").forEach(function (btn) {
+      btn.disabled = !canPick;
+      btn.style.opacity = canPick ? "" : ".65";
+    });
+    $("inviteNameRow").hidden = sessionMode !== "private" || !isHost || whisperPrivate;
+    $("inviteUserRow").hidden = sessionMode !== "private" || !isHost || whisperPrivate;
+    $("invitedList").hidden = !isHost || whisperPrivate;
+    $("codeJoinBox").hidden = whisperPrivate;
+    $("joinName").hidden = false;
+    if (whisperPrivate) {
+      $("inviteTitle").innerHTML = 'Private — <span class="g">whisper invite</span>';
+      $("inviteDesc").textContent = isHost
+        ? "GC me jinko tumne tag karke invite kiya hai, sirf wahi is lobby me aa payenge. Bina invite wala button dabayega to use saaf dikhega — host ne invite nahi kiya."
+        : "Host ne tumhe invite kiya hai, isliye tum andar aa paye. Jise invite nahi mila, wo ye button dabakar bhi join nahi kar payega.";
+      $("inviteResult").classList.remove("show");
+    } else if (sessionMode === "private") {
+      $("inviteTitle").innerHTML = 'Private — dost ko <span class="g">invite karo</span>';
+      $("inviteDesc").textContent = "Host ke alawa koi seedha join nahi kar sakta. Jise bulana hai uska naam/@username likho — uske liye khaas invite banega, GC me bhej do, sirf wahi join kar payega.";
+      $("codeJoinDesc").innerHTML = "<b>Invite mila hai?</b> GC wale invite button se aao, ya apna khaas invite code daalo — sirf bulaye hue dost hi join ho sakte hain.";
+      if (!lastInvite) $("inviteResult").classList.remove("show");
+    } else {
+      $("inviteTitle").innerHTML = 'Public — <span class="g">sabko bulao</span>';
+      $("inviteDesc").textContent = "Ye khula session hai. GC me card bhej do — jo chahe button dabakar bina invite ke join kar sakta hai.";
+      $("codeJoinDesc").innerHTML = "<b>Public session me aaye ho?</b> Naam check karke Join karo dabao, seedha lobby me aa jaoge.";
+      showPublicLink();
+    }
+    $("lobbyNote").textContent = "Har khiladi apne phone par khelega — join, game start aur har chaal sabke phone par live sync hogi." +
+      (selectedGame === "uno" ? " Tumhare cards sirf tumhare phone par dikhenge." : "");
+    renderInvites();
+    updateLobby();
+  }
+  function resetSession(keepNames, keepJoins) {
+    clearRetainedState();
+    roster = []; playerIds = []; wasJoined = false;
+    pendingJoin = false;
+    if (joinTimer) { clearInterval(joinTimer); joinTimer = null; }
+    manualSearching = false;
+    syncRosterToLobby();
+    if (!keepNames) lobbyNames = DEFAULT_NAMES.slice();
+    sessionCode = genCode();
+    invites = {}; inviteCounter = 0; lastInvite = null;
+    arrivedViaLink = false; arrivedCode = ""; arrivedUsernameLock = "";
+    whisperHostTgId = ""; whisperInvitedTgIds = []; whisperPrivate = false;
+    whisperJoinedTg = {}; accessRejected = false;
+    $("rejectOverlay").classList.remove("show");
+    arrivedRole = "host"; sessionStarted = false; started = false;
+    isHost = true; hostId = myId; lastState = null; lastHand = null; endInfo = null;
+    lastStateSeq = -1; stateSeq = 0; shoutInfo = null; lastShoutSeq = 0;
+    $("inviteResult").classList.remove("show");
+    $("inviteName").value = "";
+    $("inviteUsername").value = "";
+    $("joinCode").value = "";
+    setInviteMsg("");
+    connectMqtt();
+  }
+  function leaveSession() {
+    if (isHost) {
+      /* host gaya to session band — guests ko bata do */
+      if (mqttClient && connLive) {
+        stateSeq++;
+        mqttClient.publish(topicBase() + "/state", JSON.stringify({
+          v: 1, seq: stateSeq, hostId: myId, game: selectedGame, mode: sessionMode,
+          code: sessionCode, roster: [], started: false, snapshot: null
+        }), { qos: 1, retain: true });
+      }
+    } else {
+      sendReq({ type: "leave" });
+    }
+    started = false; sessionStarted = false;
+    $("endOverlay").classList.remove("show");
+    $("lobbyOverlay").classList.add("show");
+    resetSession(true, false);
+    buildLobby();
+    updatePickerUI();
+    setInviteMsg("Tum session chhod kar aa gaye — naya session ban gaya hai, host bankar doston ko bula sakte ho.");
+  }
+  function setGame(game) {
+    if (!GAMES[game] || game === selectedGame) return;
+    if (whisperPrivate) {
+      setInviteMsg("Ye private session GC se bana hai — game yahan se nahi badlega, invite wale dost isi me aayenge.", true);
+      return;
+    }
+    if (!isHost || started || roster.length > 1) {
+      setInviteMsg("Game sirf host badal sakta hai, wo bhi doston ke join hone se pehle.", true);
+      return;
+    }
+    var wasJoinedHost = !!myRosterEntry();
+    clearRetainedState();
+    selectedGame = game;
+    resetSession(true, true);   /* naya game = naya session, purane invite band */
+    if (wasJoinedHost) hostJoinLocal();
+    buildLobby();
+    updatePickerUI();
+    setInviteMsg(gameLabel() + " ka naya " + modeLabel().toLowerCase() +
+      " session ban gaya (code " + sessionCode + ") — purane invite ab nahi chalenge.");
+  }
+  function setMode(mode) {
+    if ((mode !== "private" && mode !== "public") || mode === sessionMode) return;
+    if (whisperPrivate) {
+      setInviteMsg("Ye private session GC se bana hai — Private/Public yahan se nahi badlega.", true);
+      return;
+    }
+    if (!isHost || started || roster.length > 1) {
+      setInviteMsg("Private/Public sirf host badal sakta hai, wo bhi doston ke join hone se pehle.", true);
+      return;
+    }
+    var wasJoinedHost = !!myRosterEntry();
+    clearRetainedState();
+    sessionMode = mode;
+    resetSession(true, true);   /* purana code/invite naye mode me nahi chalega */
+    if (wasJoinedHost) hostJoinLocal();
+    buildLobby();
+    updatePickerUI();
+    setInviteMsg(mode === "private"
+      ? "Private session ban gaya (code " + sessionCode + ") — ab sirf jise invite karoge wahi join karega. Host join karo, fir dost ko GC me invite bhejo."
+      : "Public session ban gaya (code " + sessionCode + ") — ab jo chahe GC wale card se seedha join kar sakta hai.");
+    SFX.play();
+  }
+  function beginGame() {
+    if (!isHost || roster.length < MIN_PLAYERS || !myRosterEntry()) return;
+    var sorted = roster.slice().sort(function (a, b) { return a.slot - b.slot; });
+    names = sorted.map(function (r) { return r.name; });
+    avaOf = sorted.map(function (r) { return r.slot; });
+    playerIds = sorted.map(function (r) { return r.id; });
+    scores = names.map(function () { return 0; });
+    round = 1;
+    started = true;
+    sessionStarted = true;
+    endInfo = null;
+    boardTurn = 0; boardOver = false; boardBusy = false; pendingDice = 0;
+    SFX.go();
+    $("lobbyOverlay").classList.remove("show");
+    $("endOverlay").classList.remove("show");
+    var isUno = selectedGame === "uno";
+    $("unoView").hidden = !isUno;
+    $("boardView").hidden = isUno;
+    $("roundChip").textContent = names.length + " khiladi";
+    if (isUno) startRound();
+    else if (selectedGame === "ludo") startLudo();
+    else startSnakes();
+    publishState();
+  }
+  function backToLobby() {
+    if (!isHost) { leaveSession(); return; }
+    started = false; gameOver = true; handHidden = false;
+    boardOver = true; boardBusy = false; pendingDice = 0;
+    boardSession++;
+    sessionStarted = false; endInfo = null;
+    $("endOverlay").classList.remove("show");
+    $("colorOverlay").classList.remove("show");
+    $("lobbyOverlay").classList.add("show");
+    $("boardView").hidden = true;
+    $("unoView").hidden = false;
+    buildLobby();
+    updatePickerUI();
+    publishState();
+    setInviteMsg("Lobby me wapas aa gaye — wahi khiladi hain, host phir start kar sakta hai.");
+  }
+
+  /* ---------- game flow ---------- */
+  function startRound() {
+    var deck = shuffle(buildDeck());
+    players = names.map(function () { return []; });
+    for (var r = 0; r < 7; r++)
+      for (var p = 0; p < players.length; p++) players[p].push(deck.pop());
+    var first;
+    do { first = deck.pop(); if (!/^[0-9]$/.test(first.value)) deck.unshift(first); }
+    while (!/^[0-9]$/.test(first.value));
+    discard = [first];
+    drawPileArr = deck;
+    currentColor = first.color;
+    direction = 1;
+    turn = (round - 1) % players.length;
+    hasDrawn = false; gameOver = false; pendingWildIdx = -1;
+    players.forEach(function (_, p) { sortHand(p); });
+    handHidden = false;
+    setMessage("Round " + round + " shuru! " + players.length +
+      " khiladi, pehli baari <span class='hl'>" + esc(names[turn]) + "</span> ki.");
+    render();
+  }
+  function ensureDrawPile() {
+    if (drawPileArr.length > 0) return;
+    var top = discard.pop();
+    drawPileArr = shuffle(discard);
+    discard = [top];
+  }
+  function drawCards(p, n) {
+    for (var i = 0; i < n; i++) {
+      ensureDrawPile();
+      if (drawPileArr.length) players[p].push(drawPileArr.pop());
+    }
+    sortHand(p);
+  }
+  function advance(actor, next, msgHTML) {
+    setMessage(msgHTML);
+    hasDrawn = false;
+    turn = next;
+    render();
+    schedulePublish();
+  }
+  function turnNote(actor, next) {
+    return next === actor
+      ? " " + esc(names[actor]) + " phir khelega!"
+      : " Ab " + esc(names[next]) + " ki baari.";
+  }
+  function playCard(p, idx, chosenColor) {
+    var card = players[p].splice(idx, 1)[0];
+    discard.push(card);
+    currentColor = card.color === "wild" ? chosenColor : card.color;
+
+    var msg = "<span class='hl'>" + esc(names[p]) + "</span> ne <span class='hl'>" +
+      describe(card) + "</span> chala";
+    if (card.color === "wild") msg += " — rang " + COLOR_HI[currentColor];
+    msg += ".";
+    var q = nextIdx(p, 1), next = q, special = false;
+
+    if (players[p].length === 0) { finishRound(p, msg); return; }
+    if (players[p].length === 1) shout("UNO!");
+
+    if (card.value === "skip") {
+      next = nextIdx(p, 2);
+      msg += " " + esc(names[q]) + " ki baari gayi!" + turnNote(p, next);
+      special = true;
+    } else if (card.value === "reverse") {
+      if (playerCount() === 2) {
+        next = p;
+        msg += " Ulta chala — " + esc(names[q]) + " ki baari skip!" + turnNote(p, next);
+      } else {
+        direction *= -1;
+        next = nextIdx(p, 1);
+        msg += " Disha palat gayi!" + turnNote(p, next);
+      }
+      special = true;
+    } else if (card.value === "draw2" || card.value === "wild4") {
+      var n = card.value === "draw2" ? 2 : 4;
+      drawCards(q, n);
+      next = nextIdx(p, 2);
+      msg += " " + esc(names[q]) + " ne " + n + " card uthaye, baari bhi gayi!" + turnNote(p, next);
+      special = true;
+    }
+    if (players[p].length !== 1) { special ? SFX.special() : SFX.play(); }
+    advance(p, next, msg);
+  }
+  function finishRound(winner, lastMsg) {
+    gameOver = true; handHidden = false; hasDrawn = false;
+    turn = winner;
+    var gained = 0;
+    players.forEach(function (hand, i) {
+      if (i !== winner) hand.forEach(function (c) { gained += cardPoints(c); });
+    });
+    scores[winner] += gained;
+    setMessage(lastMsg + " <span class='hl'>" + esc(names[winner]) +
+      " jeet gaya!</span> +" + gained + " points");
+    SFX.win(); confetti();
+    render();
+    setTimeout(function () { showEnd(winner, gained); }, 1200);
+  }
+
+  /* ---------- human actions ---------- */
+  var pendingWildCard = null;
+  function humanPlay(idx, el) {
+    if (!started || gameOver) return;
+    var me = myIndex();
+    if (me === -1 || turn !== me) return;
+    var card = players[me][idx];
+    if (!card) return;
+    if (!isPlayable(card)) {
+      SFX.bad();
+      if (el) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+      setMessage("Ye card nahi chalega — <span class='hl'>" + COLOR_HI[currentColor] +
+        "</span> rang ya <span class='hl'>" + faceOf(topCard()) + "</span> wala chahiye.");
+      return;
+    }
+    if (card.color === "wild") {
+      pendingWildIdx = idx;
+      pendingWildCard = { color: card.color, value: card.value };
+      $("colorOverlay").classList.add("show");
+      return;
+    }
+    if (isHost) playCard(me, idx, null);
+    else sendAction("play", { color: card.color, value: card.value });
+  }
+  function humanDraw() {
+    if (!started || gameOver || hasDrawn) return;
+    if (!isHost) {
+      if (turn === myIndex()) sendAction("draw");
+      return;
+    }
+    var p = turn;
+    drawCards(p, 1);
+    hasDrawn = true;
+    SFX.draw();
+    if (players[p].some(isPlayable)) {
+      setMessage(esc(names[p]) + " ne card uthaya. Chalna hai to chal do, warna <span class='hl'>Pass</span> karo.");
+      render();
+    } else {
+      setMessage(esc(names[p]) + " ne card uthaya, phir bhi nahi chala. Baari aage ja rahi hai…");
+      render();
+      setTimeout(function () {
+        if (gameOver || turn !== p || !started) return;
+        advance(p, nextIdx(p, 1),
+          esc(names[p]) + " ke paas chalne wala card nahi tha — ek uthaya, baari aage.");
+      }, 1100);
+    }
+    schedulePublish();
+  }
+  function humanPass() {
+    if (!started || gameOver || !hasDrawn) return;
+    if (!isHost) {
+      if (turn === myIndex()) sendAction("pass");
+      return;
+    }
+    advance(turn, nextIdx(turn, 1), esc(names[turn]) + " ne pass kiya.");
+  }
+
+  /* ---------- board games: Ludo + Saap-Seedi ---------- */
+  var LUDO_COLORS = [
+    { key: "red",    hi: "Laal",  hex: "#e8262d", start: 1 },
+    { key: "green",  hi: "Hara",  hex: "#17b26a", start: 14 },
+    { key: "yellow", hi: "Peela", hex: "#f5b301", start: 27 },
+    { key: "blue",   hi: "Neela", hex: "#1e7fe0", start: 40 }
+  ];
+  var LUDO_TRACK = ("6,0 6,1 6,2 6,3 6,4 6,5 5,6 4,6 3,6 2,6 1,6 0,6 0,7 " +
+    "0,8 1,8 2,8 3,8 4,8 5,8 6,9 6,10 6,11 6,12 6,13 6,14 7,14 " +
+    "8,14 8,13 8,12 8,11 8,10 8,9 9,8 10,8 11,8 12,8 13,8 14,8 14,7 " +
+    "14,6 13,6 12,6 11,6 10,6 9,6 8,5 8,4 8,3 8,2 8,1 8,0 7,0")
+    .split(" ").map(function (rc) { var a = rc.split(","); return [+a[0], +a[1]]; });
+  var LUDO_HOME = [
+    [[7,1],[7,2],[7,3],[7,4],[7,5]],
+    [[1,7],[2,7],[3,7],[4,7],[5,7]],
+    [[7,13],[7,12],[7,11],[7,10],[7,9]],
+    [[13,7],[12,7],[11,7],[10,7],[9,7]]
+  ];
+  var LUDO_BASE = [
+    [[2,2],[2,3],[3,2],[3,3]],
+    [[2,11],[2,12],[3,11],[3,12]],
+    [[11,11],[11,12],[12,11],[12,12]],
+    [[11,2],[11,3],[12,2],[12,3]]
+  ];
+  var LUDO_SAFE = { 1: 1, 14: 1, 27: 1, 40: 1, 8: 1, 22: 1, 35: 1, 48: 1 };
+  var LUDO_CENTER = [[7, 6.55], [6.55, 7], [7, 7.45], [7.45, 7]];
+  var SNAKES_MAP = { 16: 6, 47: 26, 49: 11, 56: 53, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 98: 78 };
+  var LADDERS_MAP = { 2: 38, 4: 14, 9: 31, 21: 42, 28: 84, 36: 44, 51: 67, 71: 91, 80: 100 };
+
+  function setBoardMsg(html) { $("boardMsg").innerHTML = html; schedulePublish(); }
+  function setDice(n) {
+    currentDice = n;
+    schedulePublish();
+    var pips = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8],
+                 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n] || [];
+    var html = "";
+    for (var i = 0; i < 9; i++) html += '<i class="' + (pips.indexOf(i) >= 0 ? "on" : "") + '"></i>';
+    $("dice").innerHTML = html;
+    $("dice").setAttribute("aria-label", "Dice par " + n + " aaya");
+  }
+  function boardPlayerColor(p) {
+    return selectedGame === "ludo" ? LUDO_COLORS[p].hex : AVA_COLORS[avaOf[p]];
+  }
+  function renderBoard() {
+    /* khiladi chips */
+    $("boardPlayers").innerHTML = names.map(function (nm, p) {
+      var status;
+      if (selectedGame === "ludo") {
+        var out = ludoTokens[p].filter(function (t) { return t >= 0 && t < 56; }).length;
+        var home = ludoTokens[p].filter(function (t) { return t === 56; }).length;
+        status = LUDO_COLORS[p].hi + " · " + out + " bahar · " + home + " ghar";
+      } else {
+        status = snakePos[p] === 0 ? "Start par" : snakePos[p] + " par";
+      }
+      return '<span class="bp-chip' + (p === boardTurn && !boardOver ? " turn" : "") + '">' +
+        '<span class="bp-dot" style="background:' + boardPlayerColor(p) + '"></span>' +
+        '<span class="bp-text"><span class="bp-name">' + esc(nm) + '</span><small>' + status + '</small></span></span>';
+    }).join("");
+
+    /* gotiyan */
+    var spots = [];
+    if (selectedGame === "ludo") {
+      names.forEach(function (_, p) {
+        ludoTokens[p].forEach(function (prog, t) {
+          spots.push({ p: p, t: t, coord: ludoCoord(p, prog, t),
+                       movable: p === boardTurn && p === myIndex() && pendingDice > 0 && !boardBusy && !boardOver &&
+                                movableTokens(p, pendingDice).indexOf(t) >= 0 });
+        });
+      });
+    } else {
+      names.forEach(function (_, p) {
+        spots.push({ p: p, t: 0, coord: snakeCoord(snakePos[p], p), movable: false });
+      });
+    }
+    var cells = selectedGame === "ludo" ? 15 : 10;
+    var seen = {};
+    $("tokens").innerHTML = "";
+    spots.forEach(function (sp) {
+      var key = sp.coord[0].toFixed(1) + "," + sp.coord[1].toFixed(1);
+      var idx = seen[key] || 0; seen[key] = idx + 1;
+      var offs = [[0,0],[-1.5,-1.5],[1.5,-1.5],[-1.5,1.5],[1.5,1.5],[0,-2],[0,2],[-2,0],[2,0]];
+      var off = offs[Math.min(idx, offs.length - 1)];
+      var el = document.createElement("button");
+      el.type = "button";
+      el.className = "token" + (sp.movable ? " movable" : "");
+      el.style.background = boardPlayerColor(sp.p);
+      el.style.left = ((sp.coord[1] + 0.5) / cells * 100 + off[0]) + "%";
+      el.style.top = ((sp.coord[0] + 0.5) / cells * 100 + off[1]) + "%";
+      el.textContent = selectedGame === "ludo" ? String(sp.t + 1) : names[sp.p].charAt(0).toUpperCase();
+      el.setAttribute("aria-label", names[sp.p] + (selectedGame === "ludo" ? " ki goti " + (sp.t + 1) : " ki goti") +
+        (sp.movable ? " — chal sakti hai, tap karo" : ""));
+      if (sp.movable) el.addEventListener("click", function () { moveLudo(sp.t); });
+      $("tokens").appendChild(el);
+    });
+
+    /* dice button + goti choices */
+    var rollBtn = $("rollBtn");
+    var myBoardTurn = boardTurn === myIndex();
+    if (boardOver) { rollBtn.disabled = true; rollBtn.textContent = "Game khatam"; }
+    else if (pendingDice > 0) {
+      rollBtn.disabled = true;
+      rollBtn.textContent = myBoardTurn ? "Goti chuno" : names[boardTurn] + " goti chun raha hai…";
+    } else if (!myBoardTurn) {
+      rollBtn.disabled = true;
+      rollBtn.textContent = names[boardTurn] + " ki baari hai…";
+    } else {
+      rollBtn.disabled = boardBusy;
+      rollBtn.textContent = boardBusy ? "Ruko…" : "Dice phenko";
+    }
+    var choices = $("tokenChoices");
+    choices.innerHTML = "";
+    if (selectedGame === "ludo" && pendingDice > 0 && !boardBusy && !boardOver && boardTurn === myIndex()) {
+      movableTokens(boardTurn, pendingDice).forEach(function (t) {
+        var prog = ludoTokens[boardTurn][t];
+        var label = prog < 0 ? "Goti " + (t + 1) + " bahar nikalo"
+          : prog + pendingDice === 56 ? "Goti " + (t + 1) + " ghar pahunchao"
+          : "Goti " + (t + 1) + " · " + pendingDice + " kadam";
+        var b = document.createElement("button");
+        b.className = "token-choice";
+        b.textContent = label;
+        b.addEventListener("click", function () { moveLudo(t); });
+        choices.appendChild(b);
+      });
+    }
+    schedulePublish();
+  }
+  function laterBoard(fn, ms) {
+    var session = boardSession;
+    setTimeout(function () { if (session === boardSession && started) fn(); }, ms);
+  }
+  function endBoardTurn(extra, msgHTML) {
+    boardBusy = false;
+    pendingDice = 0;
+    if (!extra) { boardTurn = (boardTurn + 1) % names.length; sixStreak = 0; }
+    setBoardMsg(msgHTML + (boardOver ? "" :
+      extra ? " <span class='hl'>" + esc(names[boardTurn]) + "</span> ko ek baari aur — dice phenko!"
+            : " Ab <span class='hl'>" + esc(names[boardTurn]) + "</span> ki baari."));
+    renderBoard();
+  }
+  function rollDice() {
+    if (!started || boardOver || boardBusy || pendingDice > 0) return;
+    if (!isHost) {
+      if (boardTurn === myIndex()) sendAction("roll");
+      return;
+    }
+    boardBusy = true;
+    renderBoard();
+    var diceEl = $("dice");
+    diceEl.classList.add("rolling");
+    var session = boardSession, ticks = 0;
+    var iv = setInterval(function () {
+      if (session !== boardSession) { clearInterval(iv); diceEl.classList.remove("rolling"); return; }
+      setDice(1 + Math.floor(Math.random() * 6));
+      if (++ticks >= 7) {
+        clearInterval(iv);
+        diceEl.classList.remove("rolling");
+        var value = 1 + Math.floor(Math.random() * 6);
+        setDice(value);
+        SFX.draw();
+        if (selectedGame === "ludo") ludoAfterRoll(value);
+        else snakesAfterRoll(value);
+      }
+    }, 75);
+  }
+  function showBoardEnd(winner, detail) {
+    $("endMascot").innerHTML = slimeSVG(AVA_COLORS[avaOf[winner]], true);
+    $("endTitle").innerHTML = esc(names[winner]) + ' <span class="g">jeet gaya!</span>';
+    $("endText").textContent = detail;
+    var rows = names.map(function (_, p) { return p; });
+    if (selectedGame === "ludo") {
+      rows.sort(function (a, b) {
+        return ludoTokens[b].filter(function (t) { return t === 56; }).length -
+               ludoTokens[a].filter(function (t) { return t === 56; }).length;
+      });
+      $("scoreTable").innerHTML = rows.map(function (p) {
+        var home = ludoTokens[p].filter(function (t) { return t === 56; }).length;
+        return '<tr class="' + (p === winner ? "winner" : "") + '"><td>' +
+          (p === winner ? "★ " : "") + esc(names[p]) + ' (' + LUDO_COLORS[p].hi + ')</td><td>' +
+          home + '/4 goti ghar</td></tr>';
+      }).join("");
+    } else {
+      rows.sort(function (a, b) { return snakePos[b] - snakePos[a]; });
+      $("scoreTable").innerHTML = rows.map(function (p) {
+        return '<tr class="' + (p === winner ? "winner" : "") + '"><td>' +
+          (p === winner ? "★ " : "") + esc(names[p]) + '</td><td>' + snakePos[p] + ' par</td></tr>';
+      }).join("");
+    }
+    $("nextRoundBtn").textContent = isHost
+      ? "Phir se " + gameLabel() + " khelo ▶" : "Host phir se shuru karega…";
+    $("nextRoundBtn").disabled = !isHost;
+    $("endOverlay").classList.add("show");
+    if (isHost) { endInfo = { winner: winner, detail: detail }; publishState(); }
+  }
+
+  /* ----- Ludo ----- */
+  function ludoCoord(p, prog, t) {
+    if (prog < 0) return LUDO_BASE[p][t];
+    if (prog <= 50) return LUDO_TRACK[(LUDO_COLORS[p].start + prog) % 52];
+    if (prog <= 55) return LUDO_HOME[p][prog - 51];
+    var c = LUDO_CENTER[p];
+    return [c[0] + (t % 2 ? 0.16 : -0.16), c[1] + (t > 1 ? 0.16 : -0.16)];
+  }
+  function movableTokens(p, dice) {
+    var list = [];
+    ludoTokens[p].forEach(function (prog, t) {
+      if (prog === 56) return;
+      if (prog < 0) { if (dice === 6) list.push(t); return; }
+      if (prog + dice <= 56) list.push(t);
+    });
+    return list;
+  }
+  function buildLudoBoard() {
+    builtBoardGame = "ludo";
+    $("boardWrap").className = "board-wrap";
+    var grid = $("boardGrid");
+    grid.className = "board-grid ludo";
+    var safeCells = {};
+    Object.keys(LUDO_SAFE).forEach(function (idx) {
+      var rc = LUDO_TRACK[idx]; safeCells[rc[0] + "," + rc[1]] = true;
+    });
+    var startCells = {};
+    LUDO_COLORS.forEach(function (c) {
+      var rc = LUDO_TRACK[c.start]; startCells[rc[0] + "," + rc[1]] = c.key;
+    });
+    var html = "";
+    for (var r = 0; r < 15; r++) for (var c = 0; c < 15; c++) {
+      var cls = "cell", mark = "";
+      if (r < 6 && c < 6) cls += " yard-red";
+      else if (r < 6 && c > 8) cls += " yard-green";
+      else if (r > 8 && c > 8) cls += " yard-yellow";
+      else if (r > 8 && c < 6) cls += " yard-blue";
+      else if (r === 7 && c >= 1 && c <= 5) cls += " home-red";
+      else if (c === 7 && r >= 1 && r <= 5) cls += " home-green";
+      else if (r === 7 && c >= 9 && c <= 13) cls += " home-yellow";
+      else if (c === 7 && r >= 9 && r <= 13) cls += " home-blue";
+      else if (r === 6 && c === 6) cls += " center-a";
+      else if (r === 6 && c === 8) cls += " center-b";
+      else if (r === 8 && c === 8) cls += " center-c";
+      else if (r === 8 && c === 6) cls += " center-d";
+      else if (r === 7 && c === 7) cls += " center-mid";
+      else if (r === 7 && c === 6) cls += " home-red";
+      else if (r === 6 && c === 7) cls += " home-green";
+      else if (r === 7 && c === 8) cls += " home-yellow";
+      else if (r === 8 && c === 7) cls += " home-blue";
+      var key = r + "," + c;
+      if (startCells[key]) { cls += " start-" + startCells[key]; mark = "★"; }
+      else if (safeCells[key]) { cls += " safe"; mark = "☆"; }
+      html += '<div class="' + cls + '">' + (mark ? '<span class="cell-mark">' + mark + '</span>' : "") + '</div>';
+    }
+    grid.innerHTML = html;
+    $("boardDecor").innerHTML =
+      '<div class="yard-box" style="left:6.7%;top:6.7%"></div>' +
+      '<div class="yard-box" style="left:66.7%;top:6.7%"></div>' +
+      '<div class="yard-box" style="left:66.7%;top:66.7%"></div>' +
+      '<div class="yard-box" style="left:6.7%;top:66.7%"></div>';
+  }
+  function startLudo() {
+    boardSession++;
+    ludoTokens = names.map(function () { return [-1, -1, -1, -1]; });
+    boardTurn = 0; boardOver = false; boardBusy = false; pendingDice = 0; sixStreak = 0;
+    buildLudoBoard();
+    setDice(6);
+    setBoardMsg("<span class='hl'>" + esc(names[0]) + "</span> (" + LUDO_COLORS[0].hi +
+      ") pehle khelega. Dice phenko — <span class='hl'>6</span> aane par goti bahar niklegi!");
+    renderBoard();
+  }
+  function ludoAfterRoll(dice) {
+    var p = boardTurn;
+    if (dice === 6) sixStreak++; else sixStreak = 0;
+    if (sixStreak >= 3) {
+      setBoardMsg("Arre! <span class='hl'>" + esc(names[p]) + "</span> ko lagataar teen 6 aa gaye — baari gayi!");
+      SFX.bad();
+      laterBoard(function () { endBoardTurn(false, "Teen 6 ki wajah se baari aage gayi."); }, 1100);
+      return;
+    }
+    var movable = movableTokens(p, dice);
+    if (!movable.length) {
+      var anyOut = ludoTokens[p].some(function (t) { return t >= 0 && t < 56; });
+      setBoardMsg("<span class='hl'>" + esc(names[p]) + "</span> ko " + dice + " aaya — " +
+        (anyOut ? "koi goti nahi chal sakti." : "goti bahar nikalne ke liye 6 chahiye."));
+      laterBoard(function () {
+        endBoardTurn(false, esc(names[p]) + " ki goti nahi chali.");
+      }, 1100);
+      return;
+    }
+    boardBusy = false;
+    pendingDice = dice;
+    setBoardMsg("<span class='hl'>" + esc(names[p]) + "</span> ko <span class='hl'>" + dice +
+      "</span> aaya — kaunsi goti chalani hai, tap karo!");
+    renderBoard();
+  }
+  function moveLudo(t) {
+    if (boardBusy || boardOver || pendingDice <= 0) return;
+    if (!isHost) {
+      if (boardTurn === myIndex()) sendAction("move", { token: t });
+      return;
+    }
+    var p = boardTurn, dice = pendingDice;
+    if (movableTokens(p, dice).indexOf(t) < 0) return;
+    pendingDice = 0;
+    boardBusy = true;
+    renderBoard();
+    var session = boardSession;
+    var steps = ludoTokens[p][t] < 0 ? 1 : dice;
+    var done = 0;
+    var iv = setInterval(function () {
+      if (session !== boardSession) { clearInterval(iv); return; }
+      if (ludoTokens[p][t] < 0) ludoTokens[p][t] = 0;
+      else ludoTokens[p][t]++;
+      SFX.draw();
+      renderBoard();
+      if (++done >= steps) {
+        clearInterval(iv);
+        laterBoard(function () { resolveLudoMove(p, t, dice); }, 180);
+      }
+    }, 240);
+  }
+  function resolveLudoMove(p, t, dice) {
+    var prog = ludoTokens[p][t];
+    var msg = "<span class='hl'>" + esc(names[p]) + "</span> ki goti " + (t + 1) +
+      (prog === 0 ? " bahar nikal aayi" : " chali");
+    var captured = [], reachedHome = prog === 56;
+    if (prog <= 50) {
+      var globalIdx = (LUDO_COLORS[p].start + prog) % 52;
+      if (!LUDO_SAFE[globalIdx]) {
+        names.forEach(function (_, q) {
+          if (q === p) return;
+          ludoTokens[q].forEach(function (qp, qt) {
+            if (qp >= 0 && qp <= 50 && (LUDO_COLORS[q].start + qp) % 52 === globalIdx) {
+              ludoTokens[q][qt] = -1;
+              captured.push(names[q]);
+            }
+          });
+        });
+      }
+    }
+    if (captured.length) {
+      msg += " aur <span class='hl'>" + esc(captured.join(", ")) + "</span> ki goti kaat di — wapas ghar!";
+      SFX.special(); shout("KAAT DIYA!");
+    } else if (reachedHome) {
+      msg += " aur ghar pahunch gayi!";
+      SFX.special();
+    } else SFX.play();
+    if (ludoTokens[p].every(function (x) { return x === 56; })) {
+      boardOver = true; boardBusy = false;
+      setBoardMsg(msg + " <span class='hl'>" + esc(names[p]) + " jeet gaya!</span>");
+      SFX.win(); confetti();
+      renderBoard();
+      laterBoard(function () {
+        showBoardEnd(p, names[p] + " ki chaaro gotiyan ghar pahunch gayi. Baaki sab, phir se koshish karo!");
+      }, 1200);
+      return;
+    }
+    endBoardTurn(dice === 6 || captured.length > 0 || reachedHome, msg + ".");
+  }
+
+  /* ----- Saap-Seedi ----- */
+  function snakeCoord(pos, p) {
+    if (pos <= 0) return [9.35, 0.1 + p * 0.45];
+    var row = Math.floor((pos - 1) / 10);
+    var colInRow = (pos - 1) % 10;
+    var col = row % 2 === 0 ? colInRow : 9 - colInRow;
+    return [9 - row, col];
+  }
+  function snakeCenter(pos) {
+    var rc = snakeCoord(pos, 0);
+    return [(rc[1] + 0.5) * 10, (rc[0] + 0.5) * 10];
+  }
+  function buildSnakesBoard() {
+    builtBoardGame = "snakes";
+    $("boardWrap").className = "board-wrap snakes-board";
+    var grid = $("boardGrid");
+    grid.className = "board-grid snakes";
+    var html = "";
+    for (var r = 0; r < 10; r++) for (var c = 0; c < 10; c++) {
+      var rowFromBottom = 9 - r;
+      var colInRow = rowFromBottom % 2 === 0 ? c : 9 - c;
+      var num = rowFromBottom * 10 + colInRow + 1;
+      var jump = "";
+      if (SNAKES_MAP[num]) jump = '<span class="jump down">↓' + SNAKES_MAP[num] + '</span>';
+      else if (LADDERS_MAP[num]) jump = '<span class="jump up">↑' + LADDERS_MAP[num] + '</span>';
+      html += '<div class="cell snake-cell' + ((r + c) % 2 ? " alt" : "") +
+        (num === 100 ? " finish" : "") + '"><span class="num">' + num + '</span>' + jump + '</div>';
+    }
+    grid.innerHTML = html;
+    var svg = '<svg class="board-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">';
+    Object.keys(LADDERS_MAP).forEach(function (from) {
+      var a = snakeCenter(+from), b = snakeCenter(LADDERS_MAP[from]);
+      var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ox = -dy / len * 1.1, oy = dx / len * 1.1;
+      svg += '<line x1="' + (a[0] + ox) + '" y1="' + (a[1] + oy) + '" x2="' + (b[0] + ox) + '" y2="' + (b[1] + oy) + '" stroke="#8a5a2b" stroke-width="1.1"/>' +
+             '<line x1="' + (a[0] - ox) + '" y1="' + (a[1] - oy) + '" x2="' + (b[0] - ox) + '" y2="' + (b[1] - oy) + '" stroke="#8a5a2b" stroke-width="1.1"/>';
+      for (var i = 1; i < 6; i++) {
+        var fx = a[0] + dx * i / 6, fy = a[1] + dy * i / 6;
+        svg += '<line x1="' + (fx + ox) + '" y1="' + (fy + oy) + '" x2="' + (fx - ox) + '" y2="' + (fy - oy) + '" stroke="#b07a3f" stroke-width="0.9"/>';
+      }
+    });
+    Object.keys(SNAKES_MAP).forEach(function (from) {
+      var a = snakeCenter(+from), b = snakeCenter(SNAKES_MAP[from]);
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ox = -dy / len * 4.5, oy = dx / len * 4.5;
+      svg += '<path d="M' + a[0] + ' ' + a[1] + ' Q' + (mx + ox) + ' ' + (my + oy) + ' ' + b[0] + ' ' + b[1] +
+        '" fill="none" stroke="#2e9e4f" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<circle cx="' + a[0] + '" cy="' + a[1] + '" r="1.9" fill="#c62828"/>' +
+        '<circle cx="' + (a[0] - 0.6) + '" cy="' + (a[1] - 0.6) + '" r="0.45" fill="#fff"/>';
+    });
+    svg += "</svg>";
+    $("boardDecor").innerHTML = svg;
+  }
+  function startSnakes() {
+    boardSession++;
+    snakePos = names.map(function () { return 0; });
+    boardTurn = 0; boardOver = false; boardBusy = false; pendingDice = 0; sixStreak = 0;
+    buildSnakesBoard();
+    setDice(6);
+    setBoardMsg("<span class='hl'>" + esc(names[0]) + "</span> pehle khelega. Dice phenko — seedhi chadho, saap se bacho, <span class='hl'>100</span> tak pahuncho!");
+    renderBoard();
+  }
+  function snakesAfterRoll(dice) {
+    var p = boardTurn;
+    var target = snakePos[p] + dice;
+    if (target > 100) {
+      setBoardMsg("<span class='hl'>" + esc(names[p]) + "</span> ko " + dice +
+        " aaya — 100 ke liye bilkul sahi number chahiye, goti wahi rahegi.");
+      laterBoard(function () {
+        endBoardTurn(dice === 6, esc(names[p]) + " ki goti " + snakePos[p] + " par hi rahi.");
+      }, 1100);
+      return;
+    }
+    var session = boardSession;
+    var iv = setInterval(function () {
+      if (session !== boardSession) { clearInterval(iv); return; }
+      snakePos[p]++;
+      SFX.draw();
+      renderBoard();
+      if (snakePos[p] >= target) {
+        clearInterval(iv);
+        laterBoard(function () { resolveSnakeMove(p, dice); }, 220);
+      }
+    }, 230);
+  }
+  function resolveSnakeMove(p, dice) {
+    var pos = snakePos[p];
+    var msg = "<span class='hl'>" + esc(names[p]) + "</span> ko " + dice + " aaya, goti " + pos + " par gayi";
+    var finish = function () {
+      if (snakePos[p] === 100) {
+        boardOver = true; boardBusy = false;
+        setBoardMsg(msg + ". <span class='hl'>" + esc(names[p]) + " 100 par pahunch gaya — jeet gaya!</span>");
+        SFX.win(); confetti();
+        renderBoard();
+        laterBoard(function () {
+          showBoardEnd(p, names[p] + " sabse pehle 100 tak pahuncha. Baaki sab, agla khel tumhara hoga!");
+        }, 1200);
+        return;
+      }
+      endBoardTurn(dice === 6, msg + ".");
+    };
+    if (LADDERS_MAP[pos]) {
+      snakePos[p] = LADDERS_MAP[pos];
+      msg += " aur seedhi chadh kar <span class='hl'>" + snakePos[p] + "</span> par pahunch gaya";
+      SFX.special();
+      renderBoard();
+      laterBoard(finish, 650);
+    } else if (SNAKES_MAP[pos]) {
+      snakePos[p] = SNAKES_MAP[pos];
+      msg += " — arre, saap ne kaat liya! Goti fisal kar <span class='hl'>" + snakePos[p] + "</span> par aa gayi";
+      SFX.bad(); shout("SAAP!");
+      renderBoard();
+      laterBoard(finish, 650);
+    } else {
+      SFX.play();
+      finish();
+    }
+  }
+
+  /* ---------- rules (game + mode ke hisaab se) ---------- */
+  function openRules() {
+    var modeRule = sessionMode === "private"
+      ? "<li>Ye <b>private session</b> hai — host jise <b>invite</b> karega sirf wahi join karega. Bina invite koi andar nahi aa sakta, aur invite kabhi bhi radd ho sakta hai.</li>"
+      : "<li>Ye <b>public session</b> hai — link ya code jiske paas hai, <b>jo chahe</b> bina invite ke join kar sakta hai.</li>";
+    var items;
+    if (selectedGame === "uno") {
+      $("rulesTitle").innerHTML = 'UNO — kaise <span class="g">khelein?</span>';
+      items = [
+        "<li>Lobby me <b>2 se 6 khiladi</b> join kar sakte hain. Kam se kam <b>2 join</b> hote hi game start ho sakta hai. Har khiladi ko <b>7 card</b> milenge.</li>",
+        modeRule,
+        "<li>Apni baari me wahi card chal sakta hai jiska <b>rang</b> ya <b>number/nishaan</b> upar wale card se mile.</li>",
+        "<li>Card na mile to <b>Card uthao</b> wali gaddi se ek card lo — chale to chal do, warna <b>Pass</b> karo.</li>",
+        "<li><b>⊘ Skip</b> — agle khiladi ki baari gayi. <b>⇄ Ulta</b> — disha palat jayegi (2 khiladi hon to dusre ki baari skip).</li>",
+        "<li><b>+2 / +4</b> — agla khiladi itne card uthayega aur uski baari bhi jayegi. <b>★ Wild</b> — kisi bhi rang par chalega, rang tum chuno ge.</li>",
+        "<li>Ek card bache to zor se <b>UNO!</b> Sabse pehle khaali haath = round jeeta, baaki sabke bache cards ke points milenge.</li>",
+        "<li>Har khiladi apne phone par khelega — tumhare cards sirf tumhe dikhenge, chaal sabke phone par live dikhegi.</li>"
+      ];
+    } else if (selectedGame === "ludo") {
+      $("rulesTitle").innerHTML = 'Ludo — kaise <span class="g">khelein?</span>';
+      items = [
+        "<li>Lobby me <b>2 se 4 khiladi</b> join kar sakte hain. Har khiladi ki <b>4 gotiyan</b> apne rang ke ghar se shuru hongi.</li>",
+        modeRule,
+        "<li>Apni baari me <b>dice phenko</b>. Goti ghar se bahar nikalne ke liye <b>6</b> chahiye.</li>",
+        "<li>Dice aane par jo goti chal sakti hai wo <b>chamakegi</b> — use ya neeche wale button ko tap karo.</li>",
+        "<li>Dusre ki goti wali jagah par pahunche to uski goti <b>kat jayegi</b> aur wapas ghar jayegi — aur tumhe <b>ek baari aur</b> milegi. <b>★/☆</b> wali jagah surakshit hai, wahan goti nahi kategi.</li>",
+        "<li><b>6</b> aane par, goti kaatne par aur goti ghar pahunchane par <b>ek baari aur</b> milti hai. Lagataar <b>teen 6</b> aaye to baari chali jayegi.</li>",
+        "<li>Apne rang wali gali se hokar goti beech wale ghar tak le jao. Jiski <b>chaaro gotiyan</b> pehle ghar pahunchi, wahi jeeta!</li>"
+      ];
+    } else {
+      $("rulesTitle").innerHTML = 'Saap-Seedi — kaise <span class="g">khelein?</span>';
+      items = [
+        "<li>Lobby me <b>2 se 4 khiladi</b> join kar sakte hain. Sabki goti <b>start</b> se chalegi.</li>",
+        modeRule,
+        "<li>Apni baari me <b>dice phenko</b>, goti utne hi ghar aage badhegi.</li>",
+        "<li><b>Seedhi</b> ke neeche wale ghar par pahunche to seedha upar chadh jaoge. <b>Saap</b> ke munh par pahunche to fisal kar neeche aa jaoge!</li>",
+        "<li><b>6</b> aane par ek baari aur milti hai.</li>",
+        "<li><b>100</b> par bilkul sahi number se pahunchna hai — zyada aaya to goti wahi rahegi. Pehle 100 wala jeeta!</li>"
+      ];
+    }
+    $("rulesList").innerHTML = items.join("");
+    $("rulesOverlay").classList.add("show");
+  }
+
+  /* ---------- render ---------- */
+  function setMessage(html) { $("message").innerHTML = html; schedulePublish(); }
+  function cardHTML(card, extraClass) {
+    var face = faceOf(card);
+    return '<div class="card ' + card.color + " " + (extraClass || "") + '" aria-label="' + describe(card) + '">' +
+      '<span class="blob"></span>' +
+      '<span class="corner tl">' + face + '</span>' +
+      '<span class="face">' + face + '</span>' +
+      '<span class="corner br">' + face + '</span></div>';
+  }
+  function backInner() {
+    return '<span class="back-slime">' + slimeSVG("#37d67a", true) +
+      '</span><span class="back-word">UNO</span>';
+  }
+  function fitHand(handEl) {
+    var cards = handEl.children, count = cards.length;
+    if (count < 2) return;
+    var avail = handEl.clientWidth - 6;
+    var w = cards[0].offsetWidth;
+    if (!w || !avail) return;
+    var step = (avail - w) / (count - 1);
+    if (step >= w * 0.66) return;
+    if (step < 22) {
+      var newW = Math.max(38, avail - (count - 1) * 22);
+      step = (avail - newW) / (count - 1);
+      for (var i = 0; i < count; i++) {
+        cards[i].style.setProperty("--w", newW + "px");
+        if (i > 0) cards[i].style.marginLeft = (step - newW) + "px";
+      }
+    } else {
+      for (var j = 1; j < count; j++) cards[j].style.marginLeft = (step - w) + "px";
+    }
+  }
+  function render() {
+    if (!players || !discard || !discard.length) return;
+    $("roundChip").textContent = started ? "Round " + round : names.length + " khiladi";
+    var n = playerCount();
+    var me = myIndex();
+    var view = me >= 0 ? me : turn;   /* neeche hamesha mere card */
+    var myTurn = started && !gameOver && me >= 0 && turn === me;
+
+    var oppEl = $("opponents");
+    oppEl.className = "opponents" + (n === 2 ? " solo" : n >= 5 ? " many" : "");
+    var html = "";
+    for (var k = 0; k < n; k++) {
+      var p = (view + k) % n;
+      if (p === view) continue;
+      var backs = "", shown = Math.min(players[p].length, 12);
+      for (var i = 0; i < shown; i++) backs += '<span class="mini-back"></span>';
+      var isTurn = started && !gameOver && p === turn;
+      html += '<div class="pod' + (isTurn ? " next-up" : "") +
+        (players[p].length === 1 && started ? " one" : "") + '">' +
+        '<div class="ava">' + slimeSVG(AVA_COLORS[avaOf[p]], true) + '</div>' +
+        '<div class="name">' + esc(names[p]) + '</div>' +
+        '<div class="meta">' + players[p].length + ' card · ' + scores[p] + ' pts</div>' +
+        '<div class="backs">' + backs + '</div>' +
+        '<span class="tag next-tag">' + (isTurn ? "Uski baari hai" : "Agli baari") + '</span> ' +
+        '<span class="tag uno-tag">UNO! Ek card</span></div>';
+    }
+    oppEl.innerHTML = html;
+
+    var canDraw = myTurn && !hasDrawn;
+    $("drawPile").className = "draw-pile" + (canDraw ? " can-draw" : "");
+    $("drawPile").innerHTML = '<div class="card back">' + backInner() + '</div>';
+    $("drawCount").textContent = drawPileArr.length + " card bache";
+    var prev = discard.length > 1 ? discard[discard.length - 2] : null;
+    $("discardSlot").innerHTML =
+      (prev ? cardHTML(prev, "ghost") : "") + cardHTML(topCard(), "top-card");
+
+    $("colorDot").style.background = COLOR_HEX[currentColor];
+    $("colorName").textContent = "Rang: " + COLOR_HI[currentColor];
+    $("dirChip").style.display = n > 2 ? "" : "none";
+    $("dirArrow").className = "dir-arrow" + (direction === -1 ? " ccw" : "");
+    $("dirText").textContent = direction === 1 ? "Baari →" : "← Baari ulti";
+
+    $("playerAva").innerHTML = slimeSVG(AVA_COLORS[avaOf[view]], true);
+    $("playerName").textContent = names[view] + (me >= 0 ? " (tum)" : "");
+    $("playerMeta").textContent = players[view].length + " card · " + scores[view] + " pts";
+    var banner = $("turnBanner");
+    if (!started) { banner.textContent = "Lobby"; banner.className = "turn-banner"; }
+    else if (gameOver) { banner.textContent = "Round khatam"; banner.className = "turn-banner"; }
+    else if (myTurn) { banner.textContent = "★ Tumhari baari"; banner.className = "turn-banner mine"; }
+    else { banner.textContent = names[turn] + " ki baari hai…"; banner.className = "turn-banner"; }
+    $("passBtn").className = "pass-btn" + (myTurn && hasDrawn ? " show" : "");
+
+    var handEl = $("hand");
+    handEl.innerHTML = "";
+    var anyPlayable = false;
+    players[view].forEach(function (card, idx) {
+      var playable = myTurn && isPlayable(card);
+      if (playable) anyPlayable = true;
+      var wrap = document.createElement("button");
+      wrap.type = "button";
+      wrap.className = "card " + card.color +
+        (playable ? " playable" : (myTurn ? " dim" : ""));
+      wrap.style.zIndex = idx + 1;
+      wrap.setAttribute("aria-label", describe(card) + (playable ? " — chal sakta hai" : ""));
+      var face = faceOf(card);
+      wrap.innerHTML = '<span class="blob"></span><span class="corner tl">' + face +
+        '</span><span class="face">' + face + '</span><span class="corner br">' + face + '</span>';
+      wrap.addEventListener("click", function () { humanPlay(idx, wrap); });
+      handEl.appendChild(wrap);
+    });
+    fitHand(handEl);
+
+    $("handHint").textContent = !started || gameOver ? "" :
+      !myTurn ? names[turn] + " chaal chal raha hai — uski chaal yahi dikhegi." :
+      hasDrawn ? (anyPlayable ? "Uthaya hua card chal sakta hai — ya Pass karo." : "") :
+      anyPlayable ? "Uthe hue card chal sakte hain — tap karo!" :
+      "Koi card nahi chal raha — gaddi se card uthao";
+    schedulePublish();
+  }
+  function shout(text) {
+    if (isHost) shoutInfo = { text: text, seq: (shoutInfo ? shoutInfo.seq : 0) + 1 };
+    SFX.uno();
+    $("shoutText").textContent = text;
+    var el = $("shout");
+    el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
+    setTimeout(function () { el.classList.remove("show"); }, 1000);
+  }
+  function confetti() {
+    var box = $("confetti");
+    box.innerHTML = "";
+    var cols = ["#b6ff5e", "#ffd23e", "#ff5a4e", "#3ea6ff", "#3ddc84"];
+    for (var i = 0; i < 70; i++) {
+      var bit = document.createElement("i");
+      bit.style.left = Math.random() * 100 + "%";
+      bit.style.background = cols[i % cols.length];
+      bit.style.animationDuration = (1.6 + Math.random() * 1.6) + "s";
+      bit.style.animationDelay = (Math.random() * .5) + "s";
+      bit.style.transform = "rotate(" + Math.random() * 360 + "deg)";
+      box.appendChild(bit);
+    }
+    box.classList.add("show");
+    setTimeout(function () { box.classList.remove("show"); box.innerHTML = ""; }, 3800);
+  }
+  function showEnd(winner, gained) {
+    $("endMascot").innerHTML = slimeSVG(AVA_COLORS[avaOf[winner]], true);
+    $("endTitle").innerHTML = esc(names[winner]) + ' <span class="g">jeet gaya!</span>';
+    $("endText").textContent = names[winner] + " ko is round me +" + gained +
+      " points mile. Baaki sab, agla round tumhara hoga!";
+    var order = names.map(function (_, i) { return i; })
+      .sort(function (a, b) { return scores[b] - scores[a]; });
+    $("scoreTable").innerHTML = order.map(function (p) {
+      return '<tr class="' + (p === winner ? "winner" : "") + '"><td>' +
+        (p === winner ? "★ " : "") + esc(names[p]) + '</td><td>' + scores[p] + ' pts</td></tr>';
+    }).join("");
+    $("nextRoundBtn").textContent = isHost ? "Agla round ▶" : "Host agla round shuru karega…";
+    $("nextRoundBtn").disabled = !isHost;
+    $("endOverlay").classList.add("show");
+    if (isHost) { endInfo = { winner: winner, gained: gained }; publishState(); }
+  }
+
+  /* ---------- wiring ---------- */
+  $("brandSlime").innerHTML = slimeSVG("#37d67a", true);
+  $("mascot").innerHTML = slimeSVG("#37d67a", true);
+  $("rejectMascot").innerHTML = slimeSVG("#37d67a", false);
+  $("rejectCloseBtn").addEventListener("click", function () {
+    if (tg && tg.close) tg.close();
+    else $("rejectNote").textContent = "GC me wapas jao — host invite karega tabhi ye private game khulega.";
+  });
+
+  /* GC / invite link se aaya hai?
+     Bot Play button aur invite card dono mini app ko startapp dete hain.
+     Whisper private format: game_private_code_hostId_invitedIds
+       (game = uno|ludo|snake, invitedIds '-' se separated Telegram ids,
+        comma Telegram startapp me allowed nahi hai)
+     Purana format bhi chalega: game_mode_code (private invite me code ke
+     aakhir me -token, @username lock ho to -u<username>).
+     Telegram startapp ko tgWebAppStartParam / start_param me deta hai. */
+  var urlInviteCode = "", urlInviteName = "";
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var hashParams = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
+    var startApp = ((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
+      params.get("tgWebAppStartParam") || hashParams.get("tgWebAppStartParam") ||
+      params.get("startapp") || "").trim();
+    var sa = startApp.match(/^(uno|ludo|snake|snakes|game)_(private|public)_(.+)$/i);
+    if (sa) {
+      if (sa[1].toLowerCase() !== "game") {
+        selectedGame = sa[1].toLowerCase() === "snake" ? "snakes" : sa[1].toLowerCase();
+      }
+      sessionMode = sa[2].toLowerCase();
+      var rest = sa[3];
+      var segments = rest.split("_");
+      if (segments.length >= 2 && /^\d+$/.test(segments[1])) {
+        /* Whisper format: code_hostId_invitedIds (invited khali bhi ho sakta hai) */
+        urlInviteCode = normalizeCode(segments[0]);
+        whisperHostTgId = segments[1];
+        whisperInvitedTgIds = segments.slice(2).join("-").split("-")
+          .filter(function (id, idx, all) {
+            return /^\d+$/.test(id) && all.indexOf(id) === idx;
+          });
+        whisperPrivate = sessionMode === "private";
+      } else {
+        var um = rest.match(/^([A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)?)-u([A-Za-z0-9_]{5,32})$/);
+        if (um) { rest = um[1]; arrivedUsernameLock = um[2].toLowerCase(); }
+        urlInviteCode = normalizeCode(rest);
+      }
+    } else if (/^[A-Za-z0-9-]{4,20}$/.test(startApp)) {
+      urlInviteCode = normalizeCode(startApp);   /* purana bot sirf code bhejta tha */
+    }
+    var gParam = (params.get("game") || "").trim().toLowerCase();
+    if (gParam === "snake") gParam = "snakes";
+    var mParam = (params.get("mode") || "").trim().toLowerCase();
+    /* Whisper session ka game/mode startapp se pakka hai — URL param se nahi badlega */
+    if (!whisperHostTgId && GAMES[gParam]) selectedGame = gParam;
+    if (!whisperHostTgId && (mParam === "private" || mParam === "public")) sessionMode = mParam;
+    if (!urlInviteCode && params.get("invite")) urlInviteCode = normalizeCode(params.get("invite"));
+    if (!arrivedUsernameLock && params.get("u")) {
+      arrivedUsernameLock = params.get("u").trim().replace(/^@/, "").toLowerCase();
+    }
+    urlInviteName = (params.get("name") || "").trim().slice(0, 14);
+    if (urlInviteCode) {
+      sessionCode = urlInviteCode.split("-")[0] || sessionCode;
+      arrivedViaLink = true;
+      arrivedCode = urlInviteCode;
+      if (/-.+/.test(urlInviteCode)) arrivedRole = "guest";  /* khaas invite = mehman */
+    }
+  } catch (e) { /* params nahi mile to naya session banega */ }
+
+  /* role pakka karo:
+     - Whisper private: meri Telegram id hostId hai to host, invitedIds me
+       hai to guest, dono me nahi to game reject (lobby join hi nahi hoga).
+     - Public (hostId ke saath bhi): koi reject nahi, pehle jaisa khula.
+     - Bina link = host, khaas invite = guest, session link = abhi pata nahi. */
+  if (!arrivedViaLink) { isHost = true; arrivedRole = "host"; hostId = myId; }
+  else if (whisperPrivate) {
+    if (!isWhisperAllowed(myTgId)) {
+      accessRejected = true; isHost = false; arrivedRole = "guest";
+    } else if (myTgId === whisperHostTgId) {
+      isHost = true; arrivedRole = "host"; hostId = myId;
+    } else {
+      isHost = false; arrivedRole = "guest";
+    }
+  }
+  else if (whisperHostTgId && myTgId) {
+    /* public session, host pehchan me hai — baki sab guest bankar join karenge */
+    if (myTgId === whisperHostTgId) { isHost = true; arrivedRole = "host"; hostId = myId; }
+    else { isHost = false; arrivedRole = "guest"; }
+  }
+  else if (arrivedRole === "guest") isHost = false;
+  else isHost = null;
+
+  buildLobby();
+  updatePickerUI();
+  setDice(6);
+  $("myNameInput").value = urlInviteName || myName || "";
+  if (myName) $("joinName").value = myName;
+  if (urlInviteName) $("joinName").value = urlInviteName;
+  if (accessRejected) {
+    showAccessRejected();  /* MQTT connect/join kuch nahi — seedha mana */
+  } else if (isHost) {
+    connectMqtt();
+    hostJoinLocal();
+    if (whisperPrivate) {
+      setInviteMsg("Tum host ho — GC me jinko invite kiya hai sirf wahi join kar payenge. Unka intezaar karo, 2+ hote hi start karna.");
+    }
+  } else if (isHost === false) {
+    connectMqtt();
+    $("joinCode").value = arrivedCode;
+    if (arrivedUsernameLock && myUsername && arrivedUsernameLock !== myUsername) {
+      setInviteMsg("Ye private invite @" + arrivedUsernameLock + " ke liye hai — tum @" +
+        myUsername + " ho, isliye join nahi hoga. Host se apna invite mango.", true);
+    } else {
+      setInviteMsg(whisperPrivate
+        ? (urlInviteName || myName || "Dost") + ", host ne tumhe invite kiya hai — private lobby me join request bhej di hai…"
+        : (urlInviteName || myName || "Dost") + ", tumhe Slime " + gameLabel() +
+          " ke " + modeLabel().toLowerCase() + " session me bulaya gaya hai — host ko join request bhej di hai…");
+      requestJoin(arrivedCode);
+    }
+  } else if (urlInviteCode) {
+    connectMqtt();
+    $("joinCode").value = urlInviteCode;
+    setInviteMsg("Session mil gaya (code " + sessionCode + ", " + gameLabel() + " · " +
+      modeLabel() + ") — upar chuno, host ho ya join karne aaye ho. Host pehle se online hoga to tum guest ban jaoge.");
+    updateSessionCard();
+  }
+
+  /* lobby ke peeche khaali table */
+  names = ["Tum", "Dost"]; avaOf = [0, 1]; scores = [0, 0];
+  players = [[], []];
+  discard = [{ color: "red", value: "7" }];
+  drawPileArr = buildDeck(); currentColor = "red"; turn = 0;
+  setMessage("Lobby me join karo, game shuru hoga!");
+  updateLobby();
+  render();
+
+  $("startBtn").addEventListener("click", beginGame);
+  $("myJoinBtn").addEventListener("click", function () {
+    if (isHost) hostJoinLocal();
+    else if (isHost === false) requestJoin(arrivedCode || sessionCode);
+  });
+  $("myNameInput").addEventListener("change", function () {
+    var entry = myRosterEntry();
+    if (!entry) return;
+    var name = myDisplayName();
+    if (isHost) {
+      entry.name = name;
+      syncRosterToLobby(); updateLobby(); publishState();
+    } else sendReq({ type: "rename", name: name });
+  });
+  $("makeInviteBtn").addEventListener("click", makeInvite);
+  $("gcInviteBtn").addEventListener("click", sendInviteToGC);
+  $("copyInviteBtn").addEventListener("click", copyInvite);
+  $("roleHostBtn").addEventListener("click", function () { chooseRole("host"); });
+  $("roleGuestBtn").addEventListener("click", function () { chooseRole("guest"); });
+  $("newSessionBtn").addEventListener("click", function () {
+    resetSession(true, false);
+    buildLobby();
+    updatePickerUI();
+    setInviteMsg("Naya " + modeLabel().toLowerCase() + " session ban gaya (code " +
+      sessionCode + ") — purane invite/link ab nahi chalenge. Host join karo, fir GC me invite bhejo.");
+    SFX.play();
+  });
+  $("inviteUsername").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") makeInvite();
+  });
+  $("joinByCodeBtn").addEventListener("click", joinByCode);
+  $("inviteName").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") makeInvite();
+  });
+  $("joinCode").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") joinByCode();
+  });
+  $("nextRoundBtn").addEventListener("click", function () {
+    if (!isHost) return;
+    endInfo = null;
+    $("endOverlay").classList.remove("show");
+    if (selectedGame === "uno") { round++; startRound(); }
+    else if (selectedGame === "ludo") startLudo();
+    else startSnakes();
+    publishState();
+  });
+  document.querySelectorAll("[data-game]").forEach(function (btn) {
+    btn.addEventListener("click", function () { setGame(btn.getAttribute("data-game")); });
+  });
+  document.querySelectorAll("[data-mode]").forEach(function (btn) {
+    btn.addEventListener("click", function () { setMode(btn.getAttribute("data-mode")); });
+  });
+  $("rollBtn").addEventListener("click", rollDice);
+  $("joinName").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") joinByCode();
+  });
+  $("newGameBtn").addEventListener("click", backToLobby);
+  $("lobbyBtn").addEventListener("click", function () { if (started) backToLobby(); });
+  $("drawPile").addEventListener("click", humanDraw);
+  $("passBtn").addEventListener("click", humanPass);
+  $("rulesBtn").addEventListener("click", openRules);
+  $("lobbyRulesBtn").addEventListener("click", openRules);
+  $("rulesCloseBtn").addEventListener("click", function () { $("rulesOverlay").classList.remove("show"); });
+  $("soundBtn").addEventListener("click", function () {
+    soundOn = !soundOn;
+    $("soundBtn").textContent = soundOn ? "♪" : "✕";
+    if (soundOn) SFX.play();
+  });
+  document.querySelectorAll(".color-pick").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      $("colorOverlay").classList.remove("show");
+      if (pendingWildIdx >= 0) {
+        var idx = pendingWildIdx; pendingWildIdx = -1;
+        if (isHost) playCard(turn, idx, btn.getAttribute("data-color"));
+        else if (pendingWildCard) {
+          sendAction("play", { color: pendingWildCard.color, value: pendingWildCard.value,
+                               chosenColor: btn.getAttribute("data-color") });
+        }
+        pendingWildCard = null;
+      }
+    });
+  });
+  $("colorCancelBtn").addEventListener("click", function () {
+    pendingWildIdx = -1; pendingWildCard = null;
+    $("colorOverlay").classList.remove("show");
+  });
+  window.addEventListener("resize", render);
+})();
+</script>
+</body>
+</html>
